@@ -1,0 +1,191 @@
+import SwiftUI
+import GobEngine
+
+/// The felt of this game: a lit patch of water with gold edging, plus the wells where the
+/// draw pile and the flipped card sit.
+struct TableMat: View {
+    let metrics: TableMetrics
+    let stockCount: Int
+
+    var body: some View {
+        let mat = metrics.mat
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        ZStack {
+            shape
+                .fill(RadialGradient(
+                    colors: [Theme.pondBright.opacity(0.5), Theme.pond.opacity(0.55), Theme.pondDeep.opacity(0.7)],
+                    center: .center,
+                    startRadius: 10,
+                    endRadius: max(mat.width, mat.height) * 0.62
+                ))
+                .overlay { shape.strokeBorder(Theme.gold.opacity(0.4), lineWidth: 1.2) }
+                .overlay { shape.inset(by: 5).strokeBorder(Theme.gold.opacity(0.14), lineWidth: 1) }
+                .frame(width: mat.width, height: mat.height)
+                .position(x: mat.midX, y: mat.midY)
+
+            well.position(metrics.deck)
+            well.opacity(0.6).position(metrics.reveal)
+
+            Text(stockCount == 0 ? "Empty" : "\(stockCount) left")
+                .font(.ui(11, weight: .bold))
+                .foregroundStyle(.white.opacity(0.7))
+                .contentTransition(.numericText())
+                .animation(.snappy, value: stockCount)
+                .position(metrics.stockLabelCenter)
+                .accessibilityLabel("\(stockCount) cards left in the stock")
+        }
+    }
+
+    private var well: some View {
+        RoundedRectangle(cornerRadius: metrics.standardCard.width * 0.1, style: .continuous)
+            .strokeBorder(.white.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            .frame(width: metrics.standardCard.width, height: metrics.standardCard.height)
+    }
+}
+
+/// Points for the current round, with the running match total underneath once it differs.
+struct ScoreReadout: View {
+    let points: Int
+    let total: Int
+    let showsTotal: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Theme.goldGradient)
+                    .frame(width: 9, height: 9)
+                Text("\(points)")
+                    .font(.ui(16, weight: .heavy))
+                    .foregroundStyle(Theme.gold)
+                    .contentTransition(.numericText(value: Double(points)))
+            }
+            if showsTotal {
+                Text("\(total) total")
+                    .font(.ui(10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .contentTransition(.numericText(value: Double(total)))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(showsTotal ? "\(points) points this round, \(total) in the match" : "\(points) points")
+    }
+}
+
+struct PlayerBadge: View {
+    let seat: Seat
+    let avatarSize: CGFloat
+    let points: Int
+    let total: Int
+    let showsTotal: Bool
+    let isActive: Bool
+    let isThinking: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            FrogAvatar(style: seat.frog, size: avatarSize, isActive: isActive)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(seat.name)
+                        .font(.ui(13, weight: .bold))
+                        .foregroundStyle(.white)
+                    if isThinking { ThinkingDots() }
+                }
+                ScoreReadout(points: points, total: total, showsTotal: showsTotal)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Three dots that take turns rising while an opponent decides.
+struct ThinkingDots: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 2.5) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(Theme.gold)
+                        .frame(width: 4, height: 4)
+                        .offset(y: -2.5 * max(0, sin(time * 6 - Double(index) * 0.9)))
+                }
+            }
+        }
+        .accessibilityLabel("thinking")
+    }
+}
+
+/// The line of guidance above the player's hand. Becomes a gold button when one tap would
+/// finish the move.
+struct StatusPill: View {
+    let status: GameViewModel.Status
+    let action: () -> Void
+
+    var body: some View {
+        Group {
+            switch status {
+            case .message(let text):
+                Text(text)
+                    .font(.ui(13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Theme.panelFill, in: Capsule())
+                    .overlay { Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1) }
+            case .action(let text):
+                Button(text, action: action)
+                    .buttonStyle(GoldButtonStyle(compact: true))
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .accessibilityIdentifier("status")
+        .id(status)
+        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+        .animation(.snappy(duration: 0.25), value: status)
+    }
+}
+
+struct CircleIconButton: View {
+    let systemName: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.gold)
+                .frame(width: 36, height: 36)
+                .background(Theme.panelFill, in: Circle())
+                .overlay { Circle().strokeBorder(Theme.panelStroke, lineWidth: 1) }
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+/// "+10" rising from a capture and fading out.
+struct ScorePopView: View {
+    let points: Int
+    @State private var hasPopped = false
+    @State private var hasRisen = false
+    @State private var hasFaded = false
+
+    var body: some View {
+        Text("+\(points)")
+            .font(.ui(points >= 50 ? 38 : 26, weight: .black))
+            .foregroundStyle(Theme.goldGradient)
+            .shadow(color: .black.opacity(0.6), radius: 3, y: 2)
+            .scaleEffect(hasPopped ? 1 : 0.4)
+            .offset(y: hasRisen ? -54 : 0)
+            .opacity(hasFaded ? 0 : 1)
+            .onAppear {
+                withAnimation(.spring(duration: 0.35, bounce: 0.45)) { hasPopped = true }
+                withAnimation(.easeOut(duration: 1.15)) { hasRisen = true }
+                withAnimation(.easeIn(duration: 0.4).delay(0.75)) { hasFaded = true }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
