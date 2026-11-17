@@ -24,6 +24,12 @@ enum Haptics {
         UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
     }
 
+    /// A ×2 or ×3 mark firing on a capture.
+    static func multiplier() {
+        guard isEnabled else { return }
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 1)
+    }
+
     static func finish(won: Bool) {
         guard isEnabled else { return }
         UINotificationFeedbackGenerator().notificationOccurred(won ? .success : .warning)

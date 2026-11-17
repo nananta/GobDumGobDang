@@ -165,27 +165,103 @@ struct CircleIconButton: View {
     }
 }
 
-/// "+10" rising from a capture and fading out.
+/// "+10" rising from a capture. A multiplied capture uses this same pop at a much larger size.
 struct ScorePopView: View {
     let points: Int
+    var multiplier: Int = 1
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasPopped = false
     @State private var hasRisen = false
     @State private var hasFaded = false
 
+    private var isMultiplied: Bool { multiplier > 1 }
+
     var body: some View {
         Text("+\(points)")
-            .font(.ui(points >= 50 ? 38 : 26, weight: .black))
+            .font(.ui(isMultiplied ? 80 : (points >= 50 ? 38 : 26), weight: .black))
             .foregroundStyle(Theme.goldGradient)
-            .shadow(color: .black.opacity(0.6), radius: 3, y: 2)
+            .shadow(color: .black.opacity(isMultiplied ? 0.9 : 0.6), radius: isMultiplied ? 8 : 3, y: 2)
             .scaleEffect(hasPopped ? 1 : 0.4)
             .offset(y: hasRisen ? -54 : 0)
             .opacity(hasFaded ? 0 : 1)
-            .onAppear {
-                withAnimation(.spring(duration: 0.35, bounce: 0.45)) { hasPopped = true }
-                withAnimation(.easeOut(duration: 1.15)) { hasRisen = true }
-                withAnimation(.easeIn(duration: 0.4).delay(0.75)) { hasFaded = true }
-            }
+            .onAppear(perform: animate)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+
+    private func animate() {
+        withAnimation(reduceMotion ? .linear(duration: 0) : .spring(duration: 0.35, bounce: 0.45)) {
+            hasPopped = true
+        }
+        withAnimation(reduceMotion ? .linear(duration: 0) : .easeOut(duration: 1.15)) { hasRisen = true }
+        withAnimation(.easeIn(duration: 0.4).delay(isMultiplied ? 0.9 : 0.75)) { hasFaded = true }
+    }
+}
+
+/// The × burst on a multiplied capture. It leaves before the points pop, so the total stays readable.
+struct MultiplierStampView: View {
+    let multiplier: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var stampIn = false
+    @State private var stampOut = false
+
+    private var isHot: Bool { multiplier >= 3 }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill((isHot ? Theme.lotus : Theme.gold).opacity(0.28))
+                .frame(width: 120, height: 120)
+                .scaleEffect(stampIn ? 2.6 : 0.2)
+                .opacity(stampIn ? 0 : 1)
+            Circle()
+                .stroke(isHot ? Theme.lotus : Theme.gold, lineWidth: stampIn ? 3 : 14)
+                .frame(width: 88, height: 88)
+                .scaleEffect(stampIn ? 3.6 : 0.25)
+                .opacity(stampIn ? 0 : 1)
+            ForEach(0..<12, id: \.self) { index in
+                Circle()
+                    .fill(index.isMultiple(of: 2) ? (isHot ? Theme.lotus : Theme.gold) : Theme.cream)
+                    .frame(width: index.isMultiple(of: 2) ? 16 : 10, height: index.isMultiple(of: 2) ? 16 : 10)
+                    .offset(sparkOffset(index))
+                    .opacity(stampOut ? 0 : 1)
+            }
+            Text("×\(multiplier)")
+                .font(.ui(multiplier >= 6 ? 108 : 96, weight: .black))
+                .foregroundStyle(isHot ? Color(hex: 0x4A1230) : Color(hex: 0x4A3204))
+                .padding(.horizontal, 26)
+                .padding(.vertical, 8)
+                .background(isHot ? AnyShapeStyle(hotPlate) : AnyShapeStyle(Theme.goldGradient), in: Capsule())
+                .overlay { Capsule().strokeBorder(Theme.cream, lineWidth: 5) }
+                .shadow(color: .black.opacity(0.55), radius: 12, y: 6)
+                .scaleEffect(stampOut ? 1.35 : (stampIn ? 1 : 0.05))
+                .rotationEffect(.degrees(stampIn ? 0 : -18))
+                .opacity(stampOut ? 0 : 1)
+        }
+        .onAppear(perform: animate)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var hotPlate: LinearGradient {
+        LinearGradient(colors: [Theme.lotus, Color(hex: 0xFFE0EE), Theme.gold], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private func sparkOffset(_ index: Int) -> CGSize {
+        let angle = (Double(index) / 12) * 2 * Double.pi - Double.pi / 2
+        let distance = stampIn ? 128.0 : 8.0
+        return CGSize(width: cos(angle) * distance, height: sin(angle) * distance)
+    }
+
+    private func animate() {
+        guard !reduceMotion else {
+            stampIn = true
+            stampOut = true
+            return
+        }
+        withAnimation(.spring(duration: 0.38, bounce: 0.62)) { stampIn = true }
+        withAnimation(.easeIn(duration: 0.22).delay(0.28)) { stampOut = true }
     }
 }

@@ -20,6 +20,15 @@ nonisolated enum CardZone: Equatable, Sendable {
 struct ScorePop: Identifiable, Equatable {
     let id = UUID()
     let points: Int
+    /// Product of the marks in the capture. 1 when the match was unmarked.
+    let multiplier: Int
+    let slot: Int
+}
+
+/// The × mark that flashes on a multiplied capture, before the points pop.
+struct MultiplierStamp: Identifiable, Equatable {
+    let id = UUID()
+    let multiplier: Int
     let slot: Int
 }
 
@@ -78,6 +87,10 @@ final class GameViewModel {
     /// Round scores as displayed, updated when captured cards land rather than when the engine scores them.
     private(set) var shownScores: [Int]
     private(set) var pops: [ScorePop] = []
+    /// × stamps in flight. They finish before the points pop so they cannot cover it.
+    private(set) var stamps: [MultiplierStamp] = []
+    /// Cards whose multiplier just fired, so the table can flash them.
+    private(set) var bursting: Set<Int> = []
 
     var fastAnimations = false
 
@@ -146,9 +159,11 @@ final class GameViewModel {
                 return .message("Tap a glowing card to capture")
             }
             let taken = round.cardsTaken(by: card, capturing: best)
-            let points = card.points + taken.reduce(0) { $0 + $1.points }
+            let match = round.matchScore(of: [card] + taken)
             let names = taken.count == 1 ? best.label : "all three"
-            return .action(points > 0 ? "Capture \(names) · +\(points)" : "Capture \(names)")
+            guard match.points > 0 else { return .action("Capture \(names)") }
+            let mark = match.multiplier > 1 ? " · ×\(match.multiplier)" : ""
+            return .action("Capture \(names)\(mark) · +\(match.points)")
         case .none:
             if let thinkingSeat { return .message("\(seats[thinkingSeat].name) is thinking…") }
             return .message(round.current == Self.humanSeat ? "Your turn" : "\(seats[round.current].name)'s turn")
@@ -209,6 +224,9 @@ final class GameViewModel {
             round = next
             zones = Self.stockZones(for: next)
             slots = []
+            pops = []
+            stamps = []
+            bursting = []
             shownScores = Array(repeating: 0, count: seats.count)
             stage = .dealing
         }
@@ -318,7 +336,7 @@ final class GameViewModel {
     private func needsChoice(for card: Card, among options: [Card]) -> Bool {
         guard options.count > 1 else { return false }
         if card.pairsWithOwnRank && options.count == 3 { return false }
-        return Set(options.map(\.points)).count > 1
+        return Set(options.map { round.matchScore(of: [card, $0]).points }).count > 1
     }
 
     // MARK: Turn loop
@@ -353,7 +371,14 @@ final class GameViewModel {
                     try await resolveFlip(capturing: round.bestTarget(for: card))
                 } else {
                     var generator = SystemRandomNumberGenerator()
-                    try await resolveFlip(capturing: ai.chooseFlipTarget(among: options, using: &generator))
+                    let known = round.observation(for: seat).multipliers
+                    try await resolveFlip(capturing: ai.chooseFlipTarget(
+                        among: options,
+                        capturing: card,
+                        multipliers: known,
+                        ruleMods: round.ruleMods,
+                        using: &generator
+                    ))
                 }
             }
         }
@@ -419,11 +444,27 @@ final class GameViewModel {
         let slot = slots.firstIndex(of: target ?? capture.taken[0]) ?? 0
         withAnimation(travel) { zones[card.id] = .striking(slot: slot) }
         try await pause(0.8)
-        try await collect([card] + capture.taken, for: seat, from: slot, points: capture.points)
+        try await collect(
+            [card] + capture.taken,
+            for: seat,
+            from: slot,
+            points: capture.points,
+            multiplier: capture.multiplier
+        )
     }
 
     /// Sweeps captured cards into a player's pile and updates the displayed score when they land.
-    private func collect(_ cards: [Card], for seat: Int, from slot: Int, points: Int) async throws {
+    private func collect(_ cards: [Card], for seat: Int, from slot: Int, points: Int, multiplier: Int) async throws {
+        if multiplier > 1, points > 0 {
+            showStamp(multiplier, at: slot)
+            Haptics.multiplier()
+            withAnimation(.spring(duration: 0.4 * pace, bounce: 0.6)) {
+                bursting = Set(cards.map(\.id))
+            }
+            // Real time, matching the stamp's own clock, so the × is gone before the points appear.
+            try await pause(0.66 / pace)
+        }
+
         let firstIndex = round.captured[seat].count - cards.count
         elevated.formUnion(cards.map(\.id))
         Haptics.capture()
@@ -434,10 +475,13 @@ final class GameViewModel {
             }
             while slots.last == .some(nil) { slots.removeLast() }
         }
-        if points > 0 { showPop(points, at: slot) }
-        try await pause(0.5)
+        if points > 0 { showPop(points, multiplier: multiplier, at: slot) }
+        try await pause(multiplier > 1 ? 1.15 : 0.5)
         withAnimation(.snappy) { shownScores[seat] = round.score(of: seat) }
         elevated.subtract(cards.map(\.id))
+        if !bursting.isEmpty {
+            withAnimation(.easeOut(duration: 0.25)) { bursting = [] }
+        }
         try await pause(0.2)
     }
 
@@ -485,9 +529,15 @@ final class GameViewModel {
 
         if !round.openingCapture.isEmpty {
             // Four of a kind that nothing could ever capture goes straight to the dealer.
-            let points = round.openingCapture.reduce(0) { $0 + $1.points }
+            let match = round.matchScore(of: round.openingCapture)
             try await pause(0.5)
-            try await collect(round.openingCapture, for: round.dealer, from: 0, points: points)
+            try await collect(
+                round.openingCapture,
+                for: round.dealer,
+                from: 0,
+                points: match.points,
+                multiplier: match.multiplier
+            )
         }
         withAnimation(.snappy) { stage = .playing }
     }
@@ -501,7 +551,8 @@ final class GameViewModel {
 
     private static func deal(seats: Int, dealer: Int) -> RoundState {
         var generator = SystemRandomNumberGenerator()
-        return RoundState.deal(playerCount: seats, dealer: dealer, using: &generator)
+        let ruleMods = UserDefaults.standard.object(forKey: SettingsKey.ruleMods) as? Bool ?? true
+        return RoundState.deal(playerCount: seats, dealer: dealer, ruleMods: ruleMods, using: &generator)
     }
 
     /// Every card starts in the draw pile, stacked so that the first card dealt is on top.
@@ -534,12 +585,22 @@ final class GameViewModel {
         try await Task.sleep(for: .seconds(seconds * pace))
     }
 
-    private func showPop(_ points: Int, at slot: Int) {
-        let pop = ScorePop(points: points, slot: slot)
+    private func showPop(_ points: Int, multiplier: Int, at slot: Int) {
+        let pop = ScorePop(points: points, multiplier: multiplier, slot: slot)
         pops.append(pop)
+        let lifetime = multiplier > 1 ? 1.45 : 1.3
         Task {
-            try? await Task.sleep(for: .seconds(1.3))
+            try? await Task.sleep(for: .seconds(lifetime))
             pops.removeAll { $0.id == pop.id }
+        }
+    }
+
+    private func showStamp(_ multiplier: Int, at slot: Int) {
+        let stamp = MultiplierStamp(multiplier: multiplier, slot: slot)
+        stamps.append(stamp)
+        Task {
+            try? await Task.sleep(for: .seconds(0.62))
+            stamps.removeAll { $0.id == stamp.id }
         }
     }
 }

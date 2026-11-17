@@ -55,9 +55,9 @@ final class PlayThroughTests: XCTestCase {
         XCTAssertEqual(turns, 12, "A two-player round is twelve plays each")
         capture("result")
 
-        // Every card is captured, so the two scores always share out all 218 points.
+        // Every card is captured. Rule mods can only raise the classic 218, never lower it.
         let totals = ["You", "Dum"].map(summaryPoints)
-        XCTAssertEqual(totals.reduce(0, +), 218)
+        XCTAssertGreaterThanOrEqual(totals.reduce(0, +), 218)
 
         app.buttons["Back to menu"].tap()
         XCTAssertTrue(app.buttons["Deal the cards"].waitForExistence(timeout: 5))

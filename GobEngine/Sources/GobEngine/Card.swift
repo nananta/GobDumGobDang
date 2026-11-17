@@ -39,13 +39,20 @@ public struct Card: Hashable, Codable, Identifiable, Sendable, CustomStringConve
 
     public var description: String { rankLabel + suit.symbol }
 
-    /// Black Frog Red Frog scoring: only black cards count.
+    public static let aceOfSpadesPoints = 50
+
+    /// Classic scoring: only black cards count.
     /// Black 2-9 score face value, black 10-K score 10, the ace of spades scores 50.
     /// Every red card and the ace of clubs score nothing.
-    public var points: Int {
+    /// With rule mods on, `points(ruleMods:)` makes the ace of clubs worth half the ace of spades.
+    public var points: Int { points(ruleMods: false) }
+
+    public func points(ruleMods: Bool) -> Int {
         guard suit.isBlack else { return 0 }
         switch rank {
-        case 1: return suit == .spades ? 50 : 0
+        case 1:
+            if suit == .spades { return Self.aceOfSpadesPoints }
+            return ruleMods ? Self.aceOfSpadesPoints / 2 : 0
         case 2...9: return rank
         default: return 10
         }
@@ -65,6 +72,11 @@ public struct Card: Hashable, Codable, Identifiable, Sendable, CustomStringConve
         (1...13).map { Card(rank: $0, suit: suit) }
     }
 
-    /// Sum of `points` across the whole deck.
+    /// Sum of classic `points` across the whole deck, before rule mods.
     public static let totalPoints = 218
+
+    /// Deck total with or without the ace-of-clubs mod. Multiplier marks are not included.
+    public static func totalPoints(ruleMods: Bool) -> Int {
+        totalPoints + (ruleMods ? aceOfSpadesPoints / 2 : 0)
+    }
 }

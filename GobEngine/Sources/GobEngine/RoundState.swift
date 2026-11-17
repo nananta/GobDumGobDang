@@ -5,8 +5,10 @@ public struct Capture: Sendable, Equatable {
     public let card: Card
     /// The table cards it took: one, or three when the fourth card of a rank sweeps the other three.
     public let taken: [Card]
-
-    public var points: Int { card.points + taken.reduce(0) { $0 + $1.points } }
+    /// Product of the ×2 and ×3 marks on the cards in this match. 1 when none were marked.
+    public let multiplier: Int
+    /// Base points of every card in the match, multiplied by `multiplier`.
+    public let points: Int
 }
 
 public enum RuleViolation: Error, Equatable, Sendable {
@@ -48,13 +50,21 @@ public struct RoundState: Sendable, Equatable {
     /// Set when the opening layout was four of a kind that could never be captured in play;
     /// the dealer takes those cards before the first turn.
     public let openingCapture: [Card]
+    /// ×2 or ×3 marks dealt onto six cards, keyed by `Card.id`. Unmarked cards are absent.
+    /// Empty when this deal was played without rule mods.
+    public let multipliers: [Int: Int]
+    /// Ace of clubs scores half the ace of spades, and six cards carry ×2 or ×3 marks.
+    public let ruleMods: Bool
+    /// Points each player has scored, including multiplier bonuses. A bonus depends on which
+    /// cards were captured together, so this cannot be rebuilt from the captured piles alone.
+    var awarded: [Int]
 
     /// Twenty-four cards are always dealt out, so each player gets 24 / playerCount.
     public static func handSize(playerCount: Int) -> Int { 24 / playerCount }
 
     /// Deals from an ordered deck: hands first (one card at a time, starting left of the dealer),
     /// then four cards to the table. The rest becomes the stock.
-    public init(playerCount: Int, dealer: Int, deck: [Card]) {
+    public init(playerCount: Int, dealer: Int, deck: [Card], multipliers: [Int: Int] = [:], ruleMods: Bool = true) {
         precondition(Self.supportedPlayerCounts.contains(playerCount), "2 to 4 players")
         precondition((0..<playerCount).contains(dealer), "dealer out of range")
         precondition(Set(deck).count == 52 && deck.count == 52, "deck must be 52 distinct cards")
@@ -82,17 +92,40 @@ public struct RoundState: Sendable, Equatable {
         self.layout = layout
         self.stock = Array(deck[(dealt + Self.layoutSize)...].reversed())
         self.captured = captured
+        var awarded = Array(repeating: 0, count: playerCount)
+        if !openingCapture.isEmpty {
+            awarded[dealer] = Self.matchScore(of: openingCapture, multipliers: multipliers, ruleMods: ruleMods).points
+        }
+
         self.current = first
         self.phase = .playing
         self.openingCapture = openingCapture
+        self.multipliers = ruleMods ? multipliers : [:]
+        self.ruleMods = ruleMods
+        self.awarded = awarded
     }
 
     public static func deal<G: RandomNumberGenerator>(
         playerCount: Int,
         dealer: Int,
+        ruleMods: Bool = true,
         using generator: inout G
     ) -> RoundState {
-        RoundState(playerCount: playerCount, dealer: dealer, deck: Card.fullDeck.shuffled(using: &generator))
+        let deck = Card.fullDeck.shuffled(using: &generator)
+        var multipliers: [Int: Int] = [:]
+        if ruleMods {
+            var order = Array(deck.indices)
+            order.shuffle(using: &generator)
+            for index in order.prefix(3) { multipliers[deck[index].id] = 2 }
+            for index in order.dropFirst(3).prefix(3) { multipliers[deck[index].id] = 3 }
+        }
+        return RoundState(
+            playerCount: playerCount,
+            dealer: dealer,
+            deck: deck,
+            multipliers: multipliers,
+            ruleMods: ruleMods
+        )
     }
 
     init(
@@ -103,7 +136,10 @@ public struct RoundState: Sendable, Equatable {
         stock: [Card],
         captured: [[Card]],
         current: Int,
-        phase: Phase
+        phase: Phase,
+        multipliers: [Int: Int] = [:],
+        ruleMods: Bool = true,
+        awarded: [Int]? = nil
     ) {
         self.playerCount = playerCount
         self.dealer = dealer
@@ -114,6 +150,11 @@ public struct RoundState: Sendable, Equatable {
         self.current = current
         self.phase = phase
         self.openingCapture = []
+        self.multipliers = ruleMods ? multipliers : [:]
+        self.ruleMods = ruleMods
+        self.awarded = awarded ?? captured.map { pile in
+            pile.reduce(0) { $0 + $1.points(ruleMods: ruleMods) }
+        }
     }
 
     static func handOrder(_ a: Card, _ b: Card) -> Bool {
@@ -124,8 +165,30 @@ public struct RoundState: Sendable, Equatable {
 
     public var isFinished: Bool { phase == .finished }
 
-    public func score(of player: Int) -> Int {
-        captured[player].reduce(0) { $0 + $1.points }
+    public func score(of player: Int) -> Int { awarded[player] }
+
+    /// What `card` scores on this deal.
+    public func points(of card: Card) -> Int { card.points(ruleMods: ruleMods) }
+
+    /// The ×2 or ×3 on `card`, if this deal marked it.
+    public func multiplier(for card: Card) -> Int? {
+        guard ruleMods else { return nil }
+        return multipliers[card.id]
+    }
+
+    /// Points a match of `cards` scores: their base points times every mark on them.
+    public func matchScore(of cards: [Card]) -> (points: Int, multiplier: Int) {
+        Self.matchScore(of: cards, multipliers: multipliers, ruleMods: ruleMods)
+    }
+
+    static func matchScore(
+        of cards: [Card],
+        multipliers: [Int: Int],
+        ruleMods: Bool
+    ) -> (points: Int, multiplier: Int) {
+        let multiplier = ruleMods ? cards.reduce(1) { $0 * (multipliers[$1.id] ?? 1) } : 1
+        let base = cards.reduce(0) { $0 + $1.points(ruleMods: ruleMods) }
+        return (base * multiplier, multiplier)
     }
 
     public var scores: [Int] { (0..<playerCount).map(score(of:)) }
@@ -137,7 +200,7 @@ public struct RoundState: Sendable, Equatable {
 
     /// The most valuable table card `card` could capture, if any.
     public func bestTarget(for card: Card) -> Card? {
-        Self.bestTarget(for: card, in: layout)
+        Self.bestTarget(for: card, in: layout, multipliers: multipliers, ruleMods: ruleMods)
     }
 
     /// Everything taken when `card` captures `target`. Normally just the target; when three cards
@@ -147,10 +210,20 @@ public struct RoundState: Sendable, Equatable {
         return card.pairsWithOwnRank && options.count == 3 ? options : [target]
     }
 
-    static func bestTarget(for card: Card, in layout: [Card]) -> Card? {
+    static func bestTarget(
+        for card: Card,
+        in layout: [Card],
+        multipliers: [Int: Int] = [:],
+        ruleMods: Bool = true
+    ) -> Card? {
         var best: Card?
+        var bestPoints = Int.min
         for candidate in layout where card.captures(candidate) {
-            if best == nil || candidate.points > best!.points { best = candidate }
+            let points = matchScore(of: [card, candidate], multipliers: multipliers, ruleMods: ruleMods).points
+            if best == nil || points > bestPoints {
+                best = candidate
+                bestPoints = points
+            }
         }
         return best
     }
@@ -206,7 +279,15 @@ public struct RoundState: Sendable, Equatable {
         layout.removeAll { taken.contains($0) }
         captured[current].append(card)
         captured[current].append(contentsOf: taken)
-        return Capture(player: current, card: card, taken: taken)
+        let match = Self.matchScore(of: [card] + taken, multipliers: multipliers, ruleMods: ruleMods)
+        awarded[current] += match.points
+        return Capture(
+            player: current,
+            card: card,
+            taken: taken,
+            multiplier: match.multiplier,
+            points: match.points
+        )
     }
 
     private mutating func advanceTurn() {

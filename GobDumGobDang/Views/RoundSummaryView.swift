@@ -100,14 +100,15 @@ struct RoundSummaryView: View {
                 Text(standing.seat.name)
                     .font(.ui(15, weight: .bold))
                     .foregroundStyle(.white)
-                // Share of the 218 points on offer this round.
+                // Share of the points on offer. Multipliers can raise the pot above the base deck.
                 GeometryReader { proxy in
+                    let pot = max(Card.totalPoints(ruleMods: model.round.ruleMods), model.round.scores.reduce(0, +))
                     Capsule()
                         .fill(.white.opacity(0.1))
                         .overlay(alignment: .leading) {
                             Capsule()
                                 .fill(Theme.goldGradient)
-                                .frame(width: proxy.size.width * CGFloat(standing.roundPoints) / CGFloat(Card.totalPoints))
+                                .frame(width: proxy.size.width * CGFloat(standing.roundPoints) / CGFloat(pot))
                         }
                 }
                 .frame(height: 5)

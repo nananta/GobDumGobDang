@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.hints) private var showsHints = true
     @AppStorage(SettingsKey.fastAnimations) private var fastAnimations = false
     @AppStorage(SettingsKey.haptics) private var haptics = true
+    @AppStorage(SettingsKey.ruleMods) private var ruleMods = true
 
     var body: some View {
         NavigationStack {
@@ -34,6 +35,14 @@ struct SettingsView: View {
                     Text("Help")
                 } footer: {
                     Text("Coins show what each scoring card is worth. Lifted cards in your hand can capture something on the table.")
+                }
+
+                Section {
+                    Toggle("Rule mods", isOn: $ruleMods)
+                } header: {
+                    Text("Rules")
+                } footer: {
+                    Text("The ace of clubs scores half the ace of spades, and each deal marks three cards ×2 and three cards ×3. A marked card multiplies the points of its capture. Applies to the next deal.")
                 }
 
                 Section("Feel") {

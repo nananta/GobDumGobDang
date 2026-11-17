@@ -41,7 +41,9 @@ struct CapturedCardsView: View {
     private func pile(for seat: Seat) -> some View {
         // Scoring cards first, most valuable at the front.
         let cards = model.round.captured[seat.id].sorted { first, second in
-            if first.points != second.points { return first.points > second.points }
+            let firstPoints = model.round.points(of: first)
+            let secondPoints = model.round.points(of: second)
+            if firstPoints != secondPoints { return firstPoints > secondPoints }
             if first.rank != second.rank { return first.rank > second.rank }
             return first.suit.rawValue < second.suit.rawValue
         }
@@ -70,9 +72,11 @@ struct CapturedCardsView: View {
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], alignment: .leading, spacing: 6) {
                     ForEach(cards) { card in
-                        CardFace(card: card, width: 44)
-                            .opacity(card.points > 0 ? 1 : 0.4)
-                            .accessibilityLabel("\(card.spokenName), \(card.points) points")
+                        let multiplier = model.round.multiplier(for: card)
+                        let points = model.round.points(of: card)
+                        CardFace(card: card, width: 44, multiplier: multiplier, pointValue: points)
+                            .opacity(points > 0 || multiplier != nil ? 1 : 0.4)
+                            .accessibilityLabel(capturedLabel(card, points: points, multiplier: multiplier))
                     }
                 }
             }
@@ -80,5 +84,11 @@ struct CapturedCardsView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PanelBackground(cornerRadius: 20))
+    }
+
+    private func capturedLabel(_ card: Card, points: Int, multiplier: Int?) -> String {
+        var label = points > 0 ? "\(card.spokenName), \(points) points" : "\(card.spokenName), no points"
+        if let multiplier { label += ", times \(multiplier)" }
+        return label
     }
 }

@@ -54,11 +54,19 @@ struct GameView: View {
                 opponentBadges(metrics)
                 humanBar(metrics)
                 cards(metrics)
+                handMultiplierLabels(metrics)
+
+                ForEach(model.stamps) { stamp in
+                    MultiplierStampView(multiplier: stamp.multiplier)
+                        .position(metrics.slotCenter(stamp.slot))
+                        .zIndex(2050)
+                }
 
                 ForEach(model.pops) { pop in
-                    ScorePopView(points: pop.points)
+                    ScorePopView(points: pop.points, multiplier: pop.multiplier)
+                        .fixedSize()
                         .position(metrics.slotCenter(pop.slot))
-                        .zIndex(2000)
+                        .zIndex(2100)
                 }
             }
             .coordinateSpace(.named(Self.tableSpace))
@@ -188,6 +196,9 @@ struct GameView: View {
                 width: metrics.card.width,
                 faceUp: placement.faceUp,
                 showsPoints: showsPoints,
+                multiplier: model.round.multiplier(for: card),
+                pointValue: model.round.points(of: card),
+                bursts: model.bursting.contains(card.id),
                 glow: glow(for: card, in: zone, targets: targets, hints: hints),
                 dimmed: isDimmed(card, in: zone, targets: targets),
                 castsShadow: castsShadow(in: zone),
@@ -199,6 +210,27 @@ struct GameView: View {
             .rotationEffect(placement.rotation)
             .position(placement.center)
             .zIndex(placement.z)
+        }
+    }
+
+    /// Cards farther left in the fan sit under the next card, which hides the stamp in the middle.
+    /// A label above the covered card stays readable.
+    private func handMultiplierLabels(_ metrics: TableMetrics) -> some View {
+        let hints = showsHints ? model.capturingHandCards : []
+        return ForEach(Card.fullDeck) { card in
+            if let factor = model.round.multiplier(for: card),
+               case .hand(GameViewModel.humanSeat, let index, let count) = model.zones[card.id],
+               index < count - 1 {
+                let placement = placement(for: card, in: model.zones[card.id], metrics: metrics, hints: hints)
+                let labelSize = metrics.card.width * 0.55
+                let cardTop = placement.center.y - metrics.card.height * placement.scale / 2
+                // The next card covers the right side, so hang the label on the visible left edge.
+                let cardLeft = placement.center.x - metrics.card.width * placement.scale / 2
+                MultiplierBadge(factor: factor, size: labelSize)
+                    .position(x: cardLeft + labelSize * 0.34, y: cardTop - labelSize * 0.36)
+                    .zIndex(1400)
+                    .allowsHitTesting(false)
+            }
         }
     }
 

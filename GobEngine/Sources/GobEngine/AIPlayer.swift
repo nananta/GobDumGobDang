@@ -32,14 +32,23 @@ public struct AIPlayer: Sendable {
     /// Picks which table card a flipped stock card captures. Returns nil when there are no options.
     public func chooseFlipTarget<G: RandomNumberGenerator>(
         among options: [Card],
+        capturing card: Card? = nil,
+        multipliers: [Int: Int] = [:],
+        ruleMods: Bool = true,
         using generator: inout G
     ) -> Card? {
+        guard !options.isEmpty else { return nil }
         switch difficulty {
         case .easy:
             return options.randomElement(using: &generator)
         case .medium, .hard:
-            // Every option has the same rank, so taking the most valuable one is never worse.
-            return options.max { $0.points < $1.points }
+            guard let card else {
+                return options.max { $0.points(ruleMods: ruleMods) < $1.points(ruleMods: ruleMods) }
+            }
+            return options.max { lhs, rhs in
+                RoundState.matchScore(of: [card, lhs], multipliers: multipliers, ruleMods: ruleMods).points
+                    < RoundState.matchScore(of: [card, rhs], multipliers: multipliers, ruleMods: ruleMods).points
+            }
         }
     }
 
@@ -51,8 +60,13 @@ public struct AIPlayer: Sendable {
         for observation: PlayerObservation,
         using generator: inout G
     ) -> Move {
+        let multipliers = observation.multipliers
+        let ruleMods = observation.ruleMods
         let scored = observation.hand.map { card in
-            (move: bestMove(with: card, on: observation.layout), value: immediateValue(of: card, on: observation.layout))
+            (
+                move: bestMove(with: card, on: observation.layout, multipliers: multipliers, ruleMods: ruleMods),
+                value: immediateValue(of: card, on: observation.layout, multipliers: multipliers, ruleMods: ruleMods)
+            )
         }
         let best = scored.map(\.value).max()!
         guard best >= captureBonus else {
@@ -64,16 +78,36 @@ public struct AIPlayer: Sendable {
     private static let captureBonus = 1000
 
     /// Any capture outranks any discard. Captures rank by points gained, discards by points given up.
-    private static func immediateValue(of card: Card, on layout: [Card]) -> Int {
+    private static func immediateValue(
+        of card: Card,
+        on layout: [Card],
+        multipliers: [Int: Int],
+        ruleMods: Bool
+    ) -> Int {
         let options = layout.filter { card.captures($0) }
-        guard let best = options.max(by: { $0.points < $1.points }) else { return -card.points }
+        guard let best = bestMove(with: card, on: layout, multipliers: multipliers, ruleMods: ruleMods).target else {
+            let penalty = card.points(ruleMods: ruleMods)
+            return -(ruleMods ? penalty * (multipliers[card.id] ?? 1) : penalty)
+        }
         let sweep = card.pairsWithOwnRank && options.count == 3
-        let takenPoints = sweep ? options.reduce(0) { $0 + $1.points } : best.points
-        return captureBonus + card.points + takenPoints
+        let taken = sweep ? options : [best]
+        return captureBonus + RoundState.matchScore(
+            of: [card] + taken,
+            multipliers: multipliers,
+            ruleMods: ruleMods
+        ).points
     }
 
-    private static func bestMove(with card: Card, on layout: [Card]) -> Move {
-        Move(card: card, target: RoundState.bestTarget(for: card, in: layout))
+    private static func bestMove(
+        with card: Card,
+        on layout: [Card],
+        multipliers: [Int: Int],
+        ruleMods: Bool
+    ) -> Move {
+        Move(
+            card: card,
+            target: RoundState.bestTarget(for: card, in: layout, multipliers: multipliers, ruleMods: ruleMods)
+        )
     }
 
     // MARK: Hard: sample the hidden cards and play each option out
@@ -86,7 +120,14 @@ public struct AIPlayer: Sendable {
         using generator: inout G
     ) -> Move {
         // One candidate per hand card: when a card has several targets, only the most valuable matters.
-        let candidates = observation.hand.map { Self.bestMove(with: $0, on: observation.layout) }
+        let candidates = observation.hand.map {
+            Self.bestMove(
+                with: $0,
+                on: observation.layout,
+                multipliers: observation.multipliers,
+                ruleMods: observation.ruleMods
+            )
+        }
         guard candidates.count > 1 else { return candidates[0] }
 
         var totals = Array(repeating: 0, count: candidates.count)
@@ -112,24 +153,34 @@ public struct AIPlayer: Sendable {
             case .finished:
                 return
             case .playing:
-                state.applyUnchecked(rolloutMove(hand: state.hands[state.current], layout: state.layout))
+                state.applyUnchecked(rolloutMove(
+                    hand: state.hands[state.current],
+                    layout: state.layout,
+                    multipliers: state.multipliers,
+                    ruleMods: state.ruleMods
+                ))
             case .flipping, .resolvingFlip:
                 state.flipAndResolveUnchecked()
             }
         }
     }
 
-    private static func rolloutMove(hand: [Card], layout: [Card]) -> Move {
+    private static func rolloutMove(
+        hand: [Card],
+        layout: [Card],
+        multipliers: [Int: Int],
+        ruleMods: Bool
+    ) -> Move {
         var bestCard = hand[0]
         var bestValue = Int.min
         for card in hand {
-            let value = immediateValue(of: card, on: layout)
+            let value = immediateValue(of: card, on: layout, multipliers: multipliers, ruleMods: ruleMods)
             if value > bestValue {
                 bestValue = value
                 bestCard = card
             }
         }
-        return bestMove(with: bestCard, on: layout)
+        return bestMove(with: bestCard, on: layout, multipliers: multipliers, ruleMods: ruleMods)
     }
 
     private static func lead(of player: Int, in state: RoundState) -> Int {

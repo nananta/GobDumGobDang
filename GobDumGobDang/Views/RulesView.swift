@@ -3,6 +3,7 @@ import GobEngine
 
 struct RulesView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(SettingsKey.ruleMods) private var ruleMods = true
 
     private let cardWidth: CGFloat = 42
 
@@ -10,7 +11,7 @@ struct RulesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("Gob Dum Gob Dang (กบดำกบแดง, “Black Frog Red Frog”) is a Thai fishing game. You capture cards from the table, but only the black ones are worth anything.")
+                    Text(intro)
                         .font(.body)
                         .foregroundStyle(.white.opacity(0.9))
 
@@ -36,11 +37,25 @@ struct RulesView: View {
                     }
 
                     section("Scoring") {
-                        scoreRow(["A♠"], value: "50", detail: "Ace of spades")
+                        scoreRow(["A♠"], value: "\(Card.aceOfSpadesPoints)", detail: "Ace of spades")
+                        if ruleMods {
+                            let aceOfClubs = Card(rank: 1, suit: .clubs).points(ruleMods: true)
+                            scoreRow(["A♣"], value: "\(aceOfClubs)", detail: "Ace of clubs, half the ace of spades")
+                        }
                         scoreRow(["K♣", "Q♠", "J♣", "10♠"], value: "10", detail: "Black 10, J, Q, K, each")
                         scoreRow(["9♠", "6♣", "2♠"], value: "2 – 9", detail: "Black 2 to 9, face value")
-                        scoreRow(["A♣", "K♥", "8♦"], value: "0", detail: "Ace of clubs and every red card")
-                        note("The deck holds \(Card.totalPoints) points. The highest total wins the round, and a match adds the rounds together.")
+                        if ruleMods {
+                            scoreRow(["K♥", "8♦"], value: "0", detail: "Every red card")
+                            note("Each deal marks three cards ×2 and three cards ×3. A marked card multiplies every point in that capture, and two marks in one capture multiply together.")
+                            HStack(spacing: 18) {
+                                marked("9♠", 2, caption: "Doubles the capture")
+                                marked("A♠", 3, caption: "Triples the capture")
+                            }
+                            note("The deck holds \(Card.totalPoints(ruleMods: true)) points before those multipliers. The highest total wins the round, and a match adds the rounds together.")
+                        } else {
+                            scoreRow(["A♣", "K♥", "8♦"], value: "0", detail: "Ace of clubs and every red card")
+                            note("The deck holds \(Card.totalPoints) points. The highest total wins the round, and a match adds the rounds together.")
+                        }
                     }
 
                     section("Good to know") {
@@ -69,6 +84,14 @@ struct RulesView: View {
             }
         }
         .tint(Theme.gold)
+    }
+
+    private var intro: String {
+        let base = "Gob Dum Gob Dang (กบดำกบแดง, “Black Frog Red Frog”) is a Thai fishing game. You capture cards from the table."
+        if ruleMods {
+            return base + " Black cards are worth points, and a few cards carry a multiplier."
+        }
+        return base + " Only the black ones are worth anything."
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -143,8 +166,19 @@ struct RulesView: View {
         .accessibilityLabel("\(detail): \(value) points")
     }
 
-    private func face(_ text: String) -> some View {
-        CardFace(card: Self.card(text), width: cardWidth, showsPoints: false)
+    private func marked(_ text: String, _ factor: Int, caption: String) -> some View {
+        VStack(spacing: 6) {
+            face(text, multiplier: factor)
+            Text(caption)
+                .font(.ui(12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(caption)")
+    }
+
+    private func face(_ text: String, multiplier: Int? = nil) -> some View {
+        CardFace(card: Self.card(text), width: cardWidth, showsPoints: false, multiplier: multiplier)
             .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
     }
 

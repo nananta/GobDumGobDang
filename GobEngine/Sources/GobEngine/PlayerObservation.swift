@@ -23,6 +23,14 @@ public struct PlayerObservation: Sendable {
     public let stockCount: Int
     /// Cards hidden from this player: the other hands plus the stock, in no meaningful order.
     public let unseen: [Card]
+    /// Points already scored, including multiplier bonuses from earlier captures.
+    public let scores: [Int]
+    /// ×2 and ×3 marks on cards this player can see, keyed by `Card.id`.
+    public let multipliers: [Int: Int]
+    /// ×2 and ×3 marks still sitting on cards this player cannot see.
+    public let hiddenMultipliers: [Int]
+    /// Whether this deal uses the ace-of-clubs score and the multiplier marks.
+    public let ruleMods: Bool
 
     /// Every legal play. A card that can capture must capture, with one move per possible target.
     public var legalMoves: [Move] {
@@ -42,6 +50,15 @@ public struct PlayerObservation: Sendable {
             hands[other] = Array(pool.suffix(handCounts[other]))
             pool.removeLast(handCounts[other])
         }
+
+        var assigned = multipliers
+        let visible = Set(hand.map(\.id)).union(layout.map(\.id))
+        var carriers = (hands.flatMap { $0 } + pool).filter { assigned[$0.id] == nil && !visible.contains($0.id) }
+        carriers.shuffle(using: &generator)
+        for (card, factor) in zip(carriers, hiddenMultipliers.shuffled(using: &generator)) {
+            assigned[card.id] = factor
+        }
+
         return RoundState(
             playerCount: playerCount,
             dealer: dealer,
@@ -50,7 +67,10 @@ public struct PlayerObservation: Sendable {
             stock: pool,
             captured: captured,
             current: player,
-            phase: .playing
+            phase: .playing,
+            multipliers: assigned,
+            ruleMods: ruleMods,
+            awarded: scores
         )
     }
 }
@@ -61,6 +81,17 @@ extension RoundState {
         visible.formUnion(layout)
         for pile in captured { visible.formUnion(pile) }
         if case .resolvingFlip(let card) = phase { visible.insert(card) }
+        let visibleIDs = Set(visible.map(\.id))
+
+        var shownMarks: [Int: Int] = [:]
+        var hiddenMarks: [Int] = []
+        for (id, factor) in multipliers {
+            if visibleIDs.contains(id) {
+                shownMarks[id] = factor
+            } else {
+                hiddenMarks.append(factor)
+            }
+        }
 
         return PlayerObservation(
             player: player,
@@ -71,7 +102,11 @@ extension RoundState {
             captured: captured,
             handCounts: hands.map(\.count),
             stockCount: stock.count,
-            unseen: Card.fullDeck.filter { !visible.contains($0) }
+            unseen: Card.fullDeck.filter { !visible.contains($0) },
+            scores: scores,
+            multipliers: shownMarks,
+            hiddenMultipliers: hiddenMarks,
+            ruleMods: ruleMods
         )
     }
 }

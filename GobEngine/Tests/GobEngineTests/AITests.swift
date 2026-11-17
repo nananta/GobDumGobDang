@@ -28,7 +28,22 @@ import Testing
             #expect(world.hands.map(\.count) == view.handCounts)
             #expect(world.stock.count == view.stockCount)
             #expect(Set(world.hands.flatMap { $0 } + world.layout + world.stock).count == 52)
+            #expect(world.scores == view.scores)
+            for (id, factor) in view.multipliers {
+                #expect(world.multipliers[id] == factor)
+            }
+            #expect(world.multipliers.values.sorted() == [2, 2, 2, 3, 3, 3])
         }
+    }
+
+    @Test func hiddenMultiplierMarksStayHidden() {
+        var generator = SeededGenerator(seed: 5)
+        let round = RoundState.deal(playerCount: 2, dealer: 0, using: &generator)
+        let view = round.observation(for: 0)
+        let visible = Set((view.hand + view.layout + view.captured.flatMap { $0 }).map(\.id))
+        #expect(view.multipliers.keys.allSatisfy { visible.contains($0) })
+        #expect(view.multipliers.count + view.hiddenMultipliers.count == 6)
+        #expect((Array(view.multipliers.values) + view.hiddenMultipliers).sorted() == [2, 2, 2, 3, 3, 3])
     }
 }
 
@@ -40,9 +55,17 @@ import Testing
             let seats = Array(repeating: AIPlayer(difficulty: difficulty, samples: 12), count: players)
             for game in 0..<20 {
                 let round = try playRound(players: seats, dealer: game % players, using: &generator)
-                #expect(round.scores.reduce(0, +) == Card.totalPoints)
+                #expect(round.scores.reduce(0, +) >= Card.totalPoints(ruleMods: round.ruleMods))
             }
         }
+    }
+
+    @Test func mediumPrefersAMultipliedCapture() {
+        var generator = SeededGenerator(seed: 3)
+        let round = midRound(hand0: "7♣", layout: "3♠ 3♥ K♦ Q♦", multipliers: ["3♥": 3])
+        let move = AIPlayer(difficulty: .medium).chooseMove(for: round.observation(for: 0), using: &generator)
+        // 7 + 0, times 3, beats 7 + 3 with no mark.
+        #expect(move == Move(card: card("7♣"), target: card("3♥")))
     }
 
     @Test func mediumTakesTheRichestCapture() {
@@ -66,6 +89,12 @@ import Testing
         let options = cards("3♥ 3♠ 3♦")
         #expect(AIPlayer(difficulty: .medium).chooseFlipTarget(among: options, using: &generator) == card("3♠"))
         #expect(AIPlayer(difficulty: .hard).chooseFlipTarget(among: options, using: &generator) == card("3♠"))
+        #expect(AIPlayer(difficulty: .medium).chooseFlipTarget(
+            among: cards("3♥ 3♠"),
+            capturing: card("7♣"),
+            multipliers: [card("3♥").id: 3],
+            using: &generator
+        ) == card("3♥"))
         #expect(AIPlayer(difficulty: .hard).chooseFlipTarget(among: [], using: &generator) == nil)
         let easyPicks = Set((0..<40).compactMap { _ in
             AIPlayer(difficulty: .easy).chooseFlipTarget(among: options, using: &generator)
@@ -85,13 +114,15 @@ import Testing
     ) throws -> Double {
         var generator = SeededGenerator(seed: seed)
         var strongPoints = 0
+        var pot = 0
         for game in 0..<rounds {
             let strongSeat = game % 2
             let seats = strongSeat == 0 ? [strong, weak] : [weak, strong]
             let round = try playRound(players: seats, dealer: (game / 2) % 2, using: &generator)
             strongPoints += round.score(of: strongSeat)
+            pot += round.scores.reduce(0, +)
         }
-        return Double(strongPoints) / Double(rounds * Card.totalPoints)
+        return Double(strongPoints) / Double(pot)
     }
 
     // Measured over 1,500 rounds in a release build: medium takes about 62% of the points from

@@ -10,6 +10,7 @@ import Testing
     @Test func onlyBlackCardsScore() {
         #expect(card("A♠").points == 50)
         #expect(card("A♣").points == 0)
+        #expect(card("A♣").points(ruleMods: true) == card("A♠").points / 2)
         #expect(card("2♠").points == 2)
         #expect(card("9♣").points == 9)
         #expect(card("10♠").points == 10)
@@ -18,6 +19,7 @@ import Testing
             #expect(red.points == 0)
         }
         #expect(Card.fullDeck.reduce(0) { $0 + $1.points } == Card.totalPoints)
+        #expect(Card.fullDeck.reduce(0) { $0 + $1.points(ruleMods: true) } == Card.totalPoints(ruleMods: true))
     }
 
     @Test func numberCardsCaptureWhenTheySumToTen() {
@@ -142,6 +144,61 @@ import Testing
     }
 }
 
+@Suite struct MultiplierTests {
+    @Test func eachDealMarksThreeDoublesAndThreeTriples() {
+        var generator = SeededGenerator(seed: 4)
+        for _ in 0..<30 {
+            let round = RoundState.deal(playerCount: 2, dealer: 0, using: &generator)
+            #expect(round.multipliers.values.sorted() == [2, 2, 2, 3, 3, 3])
+            #expect(Set(round.multipliers.keys).count == 6)
+        }
+    }
+
+    @Test func aMarkMultipliesEveryPointInTheCapture() throws {
+        var round = stackedRound(hand0: "7♣", layout: "3♠ 3♥ K♦ Q♦", multipliers: ["7♣": 2])
+        let capture = try #require(try round.play(card("7♣"), capturing: card("3♠")))
+        #expect(capture.multiplier == 2)
+        #expect(capture.points == 20)
+        #expect(round.score(of: 0) == 20)
+    }
+
+    @Test func marksOnBothCardsMultiplyTogether() throws {
+        var round = stackedRound(hand0: "7♣", layout: "3♠ 3♥ K♦ Q♦", multipliers: ["7♣": 2, "3♥": 3])
+        let capture = try #require(try round.play(card("7♣"), capturing: card("3♥")))
+        // 7 from the club and 0 from the heart, times 2 times 3.
+        #expect(capture.multiplier == 6)
+        #expect(capture.points == 42)
+    }
+
+    @Test func aSweepMultipliesByEveryMarkItCollects() throws {
+        var round = stackedRound(hand0: "5♣", layout: "5♠ 5♥ 5♦ 9♦", multipliers: ["5♣": 2, "5♠": 3])
+        let capture = try #require(try round.play(card("5♣"), capturing: card("5♥")))
+        #expect(capture.taken == cards("5♠ 5♥ 5♦"))
+        #expect(capture.multiplier == 6)
+        #expect(capture.points == 60)
+    }
+
+    @Test func anOpeningFourOfAKindIsMultipliedToo() {
+        let round = stackedRound(layout: "K♠ K♥ K♣ K♦", multipliers: ["K♠": 2])
+        #expect(round.score(of: 1) == 40)
+    }
+
+    @Test func turningRuleModsOffDealsClassicScoring() throws {
+        var generator = SeededGenerator(seed: 8)
+        let dealt = RoundState.deal(playerCount: 2, dealer: 0, ruleMods: false, using: &generator)
+        #expect(dealt.multipliers.isEmpty)
+        #expect(dealt.points(of: card("A♣")) == 0)
+
+        var round = stackedRound(hand0: "9♠", layout: "A♣ A♥ K♦ Q♦", ruleMods: false)
+        let capture = try #require(try round.play(card("9♠"), capturing: card("A♣")))
+        #expect(capture.points == 9)
+
+        let seats = [AIPlayer(difficulty: .easy), AIPlayer(difficulty: .easy)]
+        let finished = try playRound(players: seats, dealer: 0, ruleMods: false, using: &generator)
+        #expect(finished.scores.reduce(0, +) == Card.totalPoints)
+    }
+}
+
 @Suite struct FullRoundTests {
     @Test(arguments: 2...4)
     func everyCardEndsUpCaptured(players: Int) throws {
@@ -153,7 +210,7 @@ import Testing
             #expect(round.stock.isEmpty)
             #expect(round.hands.allSatisfy { $0.isEmpty })
             #expect(Set(round.captured.flatMap { $0 }).count == 52)
-            #expect(round.scores.reduce(0, +) == Card.totalPoints)
+            #expect(round.scores.reduce(0, +) >= Card.totalPoints(ruleMods: round.ruleMods))
         }
     }
 }

@@ -90,6 +90,7 @@ nonisolated enum SettingsKey {
     static let hints = "settings.hints"
     static let fastAnimations = "settings.fastAnimations"
     static let haptics = "settings.haptics"
+    static let ruleMods = "settings.ruleMods"
     static let opponents = "setup.opponents"
     static let difficulty = "setup.difficulty"
     static let rounds = "setup.rounds"

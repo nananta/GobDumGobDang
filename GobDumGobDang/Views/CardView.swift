@@ -116,6 +116,48 @@ struct PointCoin: View {
     }
 }
 
+/// A large ×2 or ×3 stamp across the middle of the card. ×2 is gold, ×3 burns lotus.
+struct MultiplierBadge: View {
+    let factor: Int
+    /// Width of the card the stamp sits on.
+    let size: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var glows = false
+
+    private var isHot: Bool { factor >= 3 }
+
+    var body: some View {
+        Text("\(factor)×")
+            .font(.ui(size * 0.46, weight: .black))
+            .minimumScaleFactor(0.5)
+            .lineLimit(1)
+            .foregroundStyle(isHot ? Color(hex: 0x4A1230) : Color(hex: 0x4A3204))
+            .padding(.horizontal, size * 0.08)
+            .padding(.vertical, size * 0.02)
+            .background(isHot ? AnyShapeStyle(hotFill) : AnyShapeStyle(Theme.goldGradient), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(Theme.cream, lineWidth: max(1.5, size * 0.035))
+            }
+            .frame(maxWidth: size * 0.9)
+            .shadow(
+                color: (isHot ? Theme.lotus : Theme.gold).opacity(glows ? 0.95 : 0.4),
+                radius: glows ? size * 0.12 : size * 0.04
+            )
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                    glows = true
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var hotFill: LinearGradient {
+        LinearGradient(colors: [Theme.lotus, Color(hex: 0xFFD0E4), Theme.lotusDeep], startPoint: .top, endPoint: .bottom)
+    }
+}
+
 /// The front of a card. Number cards carry pips, picture cards carry a frog, and every scoring
 /// card can carry a gold coin with its value in the bottom-left corner, where it stays visible
 /// in a fanned hand.
@@ -123,8 +165,12 @@ struct CardFace: View {
     let card: Card
     let width: CGFloat
     var showsPoints = true
+    var multiplier: Int? = nil
+    /// Score to stamp on the card. Defaults to classic points when a deal has not set it.
+    var pointValue: Int? = nil
 
     private var height: CGFloat { width * Card.aspect }
+    private var scoredPoints: Int { pointValue ?? card.points }
 
     var body: some View {
         ZStack {
@@ -145,10 +191,14 @@ struct CardFace: View {
                 .rotationEffect(.degrees(180))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
 
-            if showsPoints, card.points > 0 {
-                PointCoin(points: card.points, size: width * 0.25)
+            if showsPoints, scoredPoints > 0 {
+                PointCoin(points: scoredPoints, size: width * 0.25)
                     .padding(width * 0.045)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+
+            if let multiplier {
+                MultiplierBadge(factor: multiplier, size: width)
             }
         }
         .frame(width: width, height: height)
@@ -338,6 +388,9 @@ struct PlayingCardView: View {
     let width: CGFloat
     var faceUp: Bool
     var showsPoints = true
+    var multiplier: Int? = nil
+    var pointValue: Int? = nil
+    var bursts = false
     var glow = CardGlow.none
     var dimmed = false
     var castsShadow = true
@@ -349,11 +402,22 @@ struct PlayingCardView: View {
         let shape = RoundedRectangle(cornerRadius: width * 0.1, style: .continuous)
         FlipCard(
             angle: faceUp ? 0 : 180,
-            front: CardFace(card: card, width: width, showsPoints: showsPoints),
+            front: CardFace(
+                card: card,
+                width: width,
+                showsPoints: showsPoints,
+                multiplier: multiplier,
+                pointValue: pointValue
+            ),
             back: CardBack(width: width)
         )
         .overlay {
             shape.fill(.black.opacity(dimmed ? 0.42 : 0))
+        }
+        .overlay {
+            if bursts {
+                MultiplierFlash(factor: multiplier ?? 2, cornerRadius: width * 0.1)
+            }
         }
         .overlay {
             switch glow {
@@ -376,7 +440,31 @@ struct PlayingCardView: View {
     }
 
     private var accessibilityName: String {
-        card.points > 0 ? "\(card.spokenName), \(card.points) points" : "\(card.spokenName), no points"
+        let points = pointValue ?? card.points
+        var name = points > 0 ? "\(card.spokenName), \(points) points" : "\(card.spokenName), no points"
+        if let multiplier { name += ", times \(multiplier)" }
+        return name
+    }
+}
+
+/// A ring that punches outward once, when a marked card's multiplier fires.
+private struct MultiplierFlash: View {
+    let factor: Int
+    let cornerRadius: CGFloat
+    @State private var expanded = false
+
+    private var color: Color { factor >= 3 ? Theme.lotus : Theme.gold }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .strokeBorder(color, lineWidth: expanded ? 2 : 8)
+            .scaleEffect(expanded ? 1.85 : 0.86)
+            .opacity(expanded ? 0 : 1)
+            .shadow(color: color, radius: expanded ? 0 : 18)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.55)) { expanded = true }
+            }
+            .allowsHitTesting(false)
     }
 }
 
