@@ -5,6 +5,8 @@ import GobEngine
 struct MenuView: View {
     @Binding var config: MatchConfig
     let onPlay: () -> Void
+    let onNearby: () -> Void
+    let onOnline: () -> Void
 
     @AppStorage(SettingsKey.deckStyle) private var deckStyle = DeckStyle.red
     @AppStorage(SettingsKey.tableColor) private var tableColor = TableColor.pond
@@ -25,6 +27,13 @@ struct MenuView: View {
                 setup
                 Button("Deal the cards", action: onPlay)
                     .buttonStyle(GoldButtonStyle())
+                HStack(spacing: 12) {
+                    Button("Play nearby", action: onNearby)
+                        .frame(maxWidth: .infinity)
+                    Button("Play online", action: onOnline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(GhostButtonStyle())
                 look
                 HStack(spacing: 12) {
                     Button("How to play") { sheet = .rules }

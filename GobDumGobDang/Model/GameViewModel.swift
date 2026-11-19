@@ -65,10 +65,15 @@ final class GameViewModel {
         case action(String)
     }
 
-    static let humanSeat = 0
-
     let config: MatchConfig
     let seats: [Seat]
+    /// The person holding this phone. Solo play is always seat 0.
+    let localSeat: Int
+    let isHost: Bool
+    let isMultiplayer: Bool
+    let place: TablePlace
+    let publicName: String
+    private let sharedRuleMods: Bool?
 
     private(set) var round: RoundState
     private(set) var roundNumber = 1
@@ -93,17 +98,77 @@ final class GameViewModel {
     private(set) var bursting: Set<Int> = []
 
     var fastAnimations = false
+    private(set) var notice: String?
 
     @ObservationIgnored private let ai: AIPlayer
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored var transport: (any TableTransport)?
+    @ObservationIgnored private var inbox: [TableMessage] = []
+    @ObservationIgnored private var waiter: (matches: (TableMessage) -> Bool, continuation: CheckedContinuation<TableMessage, Error>)?
+    @ObservationIgnored private var queuedDeal: (seed: UInt64, round: Int, dealer: Int, ruleMods: Bool)?
+    @ObservationIgnored private var againWaiting = false
 
-    init(config: MatchConfig) {
-        self.config = config
+    convenience init(config: MatchConfig) {
         let seats = Seat.table(opponents: config.opponents)
+        let round = Self.makeRound(seats: seats.count, dealer: seats.count - 1, seed: nil, ruleMods: nil)
+        self.init(
+            config: config,
+            seats: seats,
+            localSeat: 0,
+            round: round,
+            isHost: true,
+            isMultiplayer: false,
+            place: .solo,
+            publicName: "You",
+            sharedRuleMods: nil
+        )
+    }
+
+    /// A table shared with other phones. `seed` deals the same cards on every one of them.
+    convenience init(
+        config: MatchConfig,
+        seats: [Seat],
+        localSeat: Int,
+        seed: UInt64,
+        dealer: Int,
+        ruleMods: Bool,
+        place: TablePlace,
+        publicName: String
+    ) {
+        let round = Self.makeRound(seats: seats.count, dealer: dealer, seed: seed, ruleMods: ruleMods)
+        self.init(
+            config: config,
+            seats: seats,
+            localSeat: localSeat,
+            round: round,
+            isHost: localSeat == 0,
+            isMultiplayer: true,
+            place: place,
+            publicName: publicName,
+            sharedRuleMods: ruleMods
+        )
+    }
+
+    private init(
+        config: MatchConfig,
+        seats: [Seat],
+        localSeat: Int,
+        round: RoundState,
+        isHost: Bool,
+        isMultiplayer: Bool,
+        place: TablePlace,
+        publicName: String,
+        sharedRuleMods: Bool?
+    ) {
+        self.config = config
         self.seats = seats
-        // The last seat deals first, so the player leads the opening round.
-        let round = Self.deal(seats: seats.count, dealer: seats.count - 1)
+        self.localSeat = localSeat
+        self.isHost = isHost
+        self.isMultiplayer = isMultiplayer
+        self.place = place
+        self.publicName = publicName
+        self.sharedRuleMods = sharedRuleMods
         self.round = round
         carriedTotals = Array(repeating: 0, count: seats.count)
         shownScores = Array(repeating: 0, count: seats.count)
@@ -133,11 +198,12 @@ final class GameViewModel {
     /// Cards in the player's hand that would capture something, for the hint lift.
     var capturingHandCards: Set<Int> {
         guard prompt == .playCard else { return [] }
-        let hand = round.hands[Self.humanSeat]
+        let hand = round.hands[localSeat]
         return Set(hand.filter { !round.captureOptions(for: $0).isEmpty }.map(\.id))
     }
 
     var status: Status {
+        if let notice { return .message(notice) }
         switch stage {
         case .dealing:
             return .message("Dealing…")
@@ -166,7 +232,7 @@ final class GameViewModel {
             return .action("Capture \(names)\(mark) · +\(match.points)")
         case .none:
             if let thinkingSeat { return .message("\(seats[thinkingSeat].name) is thinking…") }
-            return .message(round.current == Self.humanSeat ? "Your turn" : "\(seats[round.current].name)'s turn")
+            return .message(round.current == localSeat ? "Your turn" : "\(seats[round.current].name)'s turn")
         }
     }
 
@@ -195,7 +261,7 @@ final class GameViewModel {
     }
 
     var humanWonMatch: Bool {
-        stage == .matchOver && matchLeaders.map(\.id) == [Self.humanSeat]
+        stage == .matchOver && matchLeaders.map(\.id) == [localSeat]
     }
 
     // MARK: Lifecycle
@@ -207,30 +273,37 @@ final class GameViewModel {
     }
 
     func stop() {
+        if isMultiplayer { send(.leave(name: publicName)) }
+        transport?.close()
+        transport = nil
         task?.cancel()
         task = nil
+        cancelWait()
+    }
+
+    func attach(_ transport: any TableTransport) {
+        self.transport = transport
+        transport.onMessage = { [weak self] message in
+            self?.receive(message)
+        }
     }
 
     func nextRound() {
+        guard stage == .roundOver || (isMultiplayer && stage == .matchOver) else { return }
+        if isMultiplayer {
+            if isHost {
+                hostDeal(reset: stage == .matchOver)
+            } else {
+                send(.again)
+            }
+            return
+        }
         guard stage == .roundOver else { return }
-        for seat in seats.indices {
-            carriedTotals[seat] += round.score(of: seat)
-        }
-        roundNumber += 1
+        let number = roundNumber + 1
         // The deal passes to the left each round.
-        let dealer = (seats.count - 1 + roundNumber - 1) % seats.count
-        let next = Self.deal(seats: seats.count, dealer: dealer)
-        withAnimation(.spring(duration: 0.6 * pace)) {
-            round = next
-            zones = Self.stockZones(for: next)
-            slots = []
-            pops = []
-            stamps = []
-            bursting = []
-            shownScores = Array(repeating: 0, count: seats.count)
-            stage = .dealing
-        }
-        beginRound()
+        let dealer = (seats.count - 1 + number - 1) % seats.count
+        let next = Self.makeRound(seats: seats.count, dealer: dealer, seed: nil, ruleMods: nil)
+        install(next, number: number, resetTotals: false)
     }
 
     private func beginRound() {
@@ -246,9 +319,13 @@ final class GameViewModel {
             do {
                 try await operation()
             } catch is CancellationError {
-                // The player left the table.
+                // The player left the table, or a phone dropped out.
             } catch {
-                assertionFailure("Illegal move reached the engine: \(error)")
+                if isMultiplayer {
+                    abandon("The table got out of step.")
+                } else {
+                    assertionFailure("Illegal move reached the engine: \(error)")
+                }
             }
         }
     }
@@ -256,7 +333,7 @@ final class GameViewModel {
     // MARK: Player input
 
     func canPlay(_ card: Card) -> Bool {
-        prompt == .playCard && round.hands[Self.humanSeat].contains(card)
+        prompt == .playCard && round.hands[localSeat].contains(card)
     }
 
     /// First tap selects a card and lights up what it can capture. A second tap plays it,
@@ -317,6 +394,7 @@ final class GameViewModel {
         case .flipTarget(_, let options):
             guard options.contains(card) else { return }
             withAnimation(.snappy) { prompt = .none }
+            if isMultiplayer { send(.flip(target: card.id)) }
             run {
                 try await self.resolveFlip(capturing: card)
                 try await self.advance()
@@ -327,6 +405,7 @@ final class GameViewModel {
     private func submit(_ move: Move) {
         guard prompt == .playCard else { return }
         prompt = .none
+        if isMultiplayer { send(.play(card: move.card.id, target: move.target?.id)) }
         run {
             try await self.perform(move)
             try await self.advance()
@@ -352,11 +431,16 @@ final class GameViewModel {
                 return
 
             case .playing:
-                if seat == Self.humanSeat {
+                if seat == localSeat {
                     withAnimation(.snappy) { prompt = .playCard }
                     return
                 }
-                let move = try await think(for: seat)
+                let move: Move
+                if isMultiplayer {
+                    move = try await remotePlay()
+                } else {
+                    move = try await think(for: seat)
+                }
                 try await perform(move)
 
             case .flipping:
@@ -364,23 +448,27 @@ final class GameViewModel {
 
             case .resolvingFlip(let card):
                 let options = round.captureOptions(for: card)
-                if seat == Self.humanSeat {
-                    if needsChoice(for: card, among: options) {
-                        withAnimation(.snappy) { prompt = .flipTarget(card: card, options: options) }
-                        return
-                    }
-                    try await resolveFlip(capturing: round.bestTarget(for: card))
+                if needsChoice(for: card, among: options), seat == localSeat {
+                    withAnimation(.snappy) { prompt = .flipTarget(card: card, options: options) }
+                    return
+                }
+                let target: Card?
+                if !needsChoice(for: card, among: options) {
+                    target = round.bestTarget(for: card)
+                } else if isMultiplayer {
+                    target = try await remoteFlip()
                 } else {
                     var generator = SystemRandomNumberGenerator()
                     let known = round.observation(for: seat).multipliers
-                    try await resolveFlip(capturing: ai.chooseFlipTarget(
+                    target = ai.chooseFlipTarget(
                         among: options,
                         capturing: card,
                         multipliers: known,
                         ruleMods: round.ruleMods,
                         using: &generator
-                    ))
+                    )
                 }
+                try await resolveFlip(capturing: target)
             }
         }
     }
@@ -497,8 +585,21 @@ final class GameViewModel {
             thinkingSeat = nil
             stage = isLastRound ? .matchOver : .roundOver
         }
+        if notice == nil, let queuedDeal {
+            let deal = queuedDeal
+            self.queuedDeal = nil
+            installDeal(deal)
+            return
+        }
+        if againWaiting, notice == nil {
+            againWaiting = false
+            hostDeal(reset: isLastRound)
+            return
+        }
         if isLastRound {
-            MatchRecord.add(won: humanWonMatch, against: config.difficulty)
+            if !isMultiplayer {
+                MatchRecord.add(won: humanWonMatch, against: config.difficulty)
+            }
             Haptics.finish(won: humanWonMatch)
             Sound.finish(won: humanWonMatch)
         } else {
@@ -558,10 +659,14 @@ final class GameViewModel {
         }
     }
 
-    private static func deal(seats: Int, dealer: Int) -> RoundState {
+    private static func makeRound(seats: Int, dealer: Int, seed: UInt64?, ruleMods: Bool?) -> RoundState {
+        let mods = ruleMods ?? (UserDefaults.standard.object(forKey: SettingsKey.ruleMods) as? Bool ?? true)
+        if let seed {
+            var generator = SeededGenerator(seed: seed)
+            return RoundState.deal(playerCount: seats, dealer: dealer, ruleMods: mods, using: &generator)
+        }
         var generator = SystemRandomNumberGenerator()
-        let ruleMods = UserDefaults.standard.object(forKey: SettingsKey.ruleMods) as? Bool ?? true
-        return RoundState.deal(playerCount: seats, dealer: dealer, ruleMods: ruleMods, using: &generator)
+        return RoundState.deal(playerCount: seats, dealer: dealer, ruleMods: mods, using: &generator)
     }
 
     /// Every card starts in the draw pile, stacked so that the first card dealt is on top.
@@ -582,6 +687,121 @@ final class GameViewModel {
             zones[card.id] = .stock(depth: 51 - order)
         }
         return zones
+    }
+
+    // MARK: Shared table
+
+    private func send(_ message: TableMessage) {
+        transport?.send(message)
+    }
+
+    func receive(_ message: TableMessage) {
+        switch message {
+        case .play, .flip:
+            if let waiter, waiter.matches(message) {
+                self.waiter = nil
+                waiter.continuation.resume(returning: message)
+            } else {
+                inbox.append(message)
+            }
+        case .deal(let seed, let round, let dealer, let ruleMods):
+            guard notice == nil else { return }
+            let deal = (seed: seed, round: round, dealer: dealer, ruleMods: ruleMods)
+            if stage == .roundOver || stage == .matchOver {
+                installDeal(deal)
+            } else {
+                queuedDeal = deal
+            }
+        case .again:
+            guard isHost, notice == nil else { return }
+            switch stage {
+            case .roundOver, .matchOver:
+                hostDeal(reset: stage == .matchOver)
+            case .playing where round.phase == .finished:
+                againWaiting = true
+            case .dealing, .playing:
+                break
+            }
+        case .leave(let name):
+            abandon("\(name) left the table")
+        case .hello, .roster:
+            break
+        }
+    }
+
+    private func hostDeal(reset: Bool) {
+        let number = reset ? 1 : roundNumber + 1
+        let dealer = (seats.count - 1 + number - 1) % seats.count
+        let seed = UInt64.random(in: 1...UInt64.max)
+        let mods = sharedRuleMods ?? true
+        send(.deal(seed: seed, round: number, dealer: dealer, ruleMods: mods))
+        installDeal((seed: seed, round: number, dealer: dealer, ruleMods: mods))
+    }
+
+    private func installDeal(_ deal: (seed: UInt64, round: Int, dealer: Int, ruleMods: Bool)) {
+        let next = Self.makeRound(seats: seats.count, dealer: deal.dealer, seed: deal.seed, ruleMods: deal.ruleMods)
+        install(next, number: deal.round, resetTotals: deal.round == 1)
+    }
+
+    private func install(_ next: RoundState, number: Int, resetTotals: Bool) {
+        if resetTotals {
+            carriedTotals = Array(repeating: 0, count: seats.count)
+        } else {
+            for seat in seats.indices {
+                carriedTotals[seat] += round.score(of: seat)
+            }
+        }
+        roundNumber = number
+        withAnimation(.spring(duration: 0.6 * pace)) {
+            round = next
+            zones = Self.stockZones(for: next)
+            slots = []
+            pops = []
+            stamps = []
+            bursting = []
+            shownScores = Array(repeating: 0, count: seats.count)
+            selected = nil
+            prompt = .none
+            thinkingSeat = nil
+            notice = nil
+            stage = .dealing
+        }
+        beginRound()
+    }
+
+    private func remotePlay() async throws -> Move {
+        let message = try await nextMessage { if case .play = $0 { true } else { false } }
+        guard case .play(let cardID, let targetID) = message, let card = Card.with(id: cardID) else {
+            throw CancellationError()
+        }
+        return Move(card: card, target: targetID.flatMap(Card.with(id:)))
+    }
+
+    private func remoteFlip() async throws -> Card? {
+        let message = try await nextMessage { if case .flip = $0 { true } else { false } }
+        guard case .flip(let targetID) = message else { throw CancellationError() }
+        return targetID.flatMap(Card.with(id:))
+    }
+
+    private func nextMessage(where matches: @escaping (TableMessage) -> Bool) async throws -> TableMessage {
+        if let index = inbox.firstIndex(where: matches) {
+            return inbox.remove(at: index)
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            waiter = (matches, continuation)
+        }
+    }
+
+    private func cancelWait() {
+        waiter?.continuation.resume(throwing: CancellationError())
+        waiter = nil
+    }
+
+    private func abandon(_ reason: String) {
+        guard notice == nil else { return }
+        notice = reason
+        cancelWait()
+        task?.cancel()
     }
 
     // MARK: Timing

@@ -45,7 +45,8 @@ struct GameView: View {
                 size: proxy.size,
                 seatCount: model.seats.count,
                 slotCount: model.slots.count,
-                cardScale: cardSize.scale
+                cardScale: cardSize.scale,
+                humanSeat: model.localSeat
             )
             ZStack {
                 TableMat(metrics: metrics, stockCount: model.round.stock.count, felt: tableColor)
@@ -124,7 +125,9 @@ struct GameView: View {
                     .font(.ui(12, weight: .heavy))
                     .tracking(1.4)
                     .foregroundStyle(Theme.gold)
-                Text("\(model.config.difficulty.title) · \(model.config.difficulty.thaiTitle)")
+                Text(model.place == .solo
+                     ? "\(model.config.difficulty.title) · \(model.config.difficulty.thaiTitle)"
+                     : model.place.title)
                     .font(.ui(11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -139,7 +142,7 @@ struct GameView: View {
     }
 
     private func opponentBadges(_ metrics: TableMetrics) -> some View {
-        ForEach(model.seats.dropFirst()) { seat in
+        ForEach(model.seats.filter { !$0.isLocal }) { seat in
             Button {
                 sheet = .captured(seat: seat.id)
             } label: {
@@ -152,7 +155,7 @@ struct GameView: View {
     }
 
     private func humanBar(_ metrics: TableMetrics) -> some View {
-        let human = model.seats[GameViewModel.humanSeat]
+        let human = model.seats[model.localSeat]
         return HStack(spacing: 8) {
             Button {
                 sheet = .captured(seat: human.id)
@@ -222,7 +225,8 @@ struct GameView: View {
         let hints = showsHints ? model.capturingHandCards : []
         return ForEach(Card.fullDeck) { card in
             if let factor = model.round.multiplier(for: card),
-               case .hand(GameViewModel.humanSeat, let index, let count) = model.zones[card.id],
+               case .hand(let seat, let index, let count) = model.zones[card.id],
+               seat == model.localSeat,
                index < count - 1 {
                 let placement = placement(for: card, in: model.zones[card.id], metrics: metrics, hints: hints)
                 let labelSize = metrics.card.width * 0.55
@@ -264,7 +268,7 @@ struct GameView: View {
     }
 
     private func isInHumanHand(_ zone: CardZone) -> Bool {
-        if case .hand(GameViewModel.humanSeat, _, _) = zone { return true }
+        if case .hand(let seat, _, _) = zone { return seat == model.localSeat }
         return false
     }
 
@@ -290,7 +294,7 @@ struct GameView: View {
     /// and the player badges describe them.
     private func accessibility(for card: Card, in zone: CardZone, targets: Set<Int>) -> CardAccessibility? {
         switch zone {
-        case .hand(GameViewModel.humanSeat, _, _):
+        case .hand(let seat, _, _) where seat == model.localSeat:
             .hand
         case .layout:
             targets.contains(card.id) ? .target : .table
@@ -303,7 +307,7 @@ struct GameView: View {
 
     private func tap(_ card: Card, in zone: CardZone) {
         switch zone {
-        case .hand(GameViewModel.humanSeat, _, _):
+        case .hand(let seat, _, _) where seat == model.localSeat:
             model.tapHandCard(card)
         case .layout:
             model.tapTableCard(card)

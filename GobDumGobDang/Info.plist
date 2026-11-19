@@ -2,6 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Gob Dum Gob Dang looks on the local network for people at the same table.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_gobdumdang._tcp</string>
+		<string>_gobdumdang._udp</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

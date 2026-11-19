@@ -5,23 +5,38 @@ nonisolated enum FrogStyle: String, CaseIterable, Sendable {
     case jade, black, red, gold
 }
 
-/// A player at the table. Seat 0 is always the person holding the phone.
+/// A player at the table. In a solo match seat 0 is the person holding the phone.
 nonisolated struct Seat: Identifiable, Equatable, Sendable {
     let id: Int
     let name: String
     let frog: FrogStyle
+    /// The person holding this phone. Remote players are human too, but they are not local.
+    let isLocal: Bool
 
-    var isHuman: Bool { id == 0 }
+    var isHuman: Bool { isLocal }
 
     /// Dum (ดำ, black), Dang (แดง, red) and Thong (ทอง, gold) join in that order.
     static func table(opponents: Int) -> [Seat] {
         let everyone = [
-            Seat(id: 0, name: "You", frog: .jade),
-            Seat(id: 1, name: "Dum", frog: .black),
-            Seat(id: 2, name: "Dang", frog: .red),
-            Seat(id: 3, name: "Thong", frog: .gold),
+            Seat(id: 0, name: "You", frog: .jade, isLocal: true),
+            Seat(id: 1, name: "Dum", frog: .black, isLocal: false),
+            Seat(id: 2, name: "Dang", frog: .red, isLocal: false),
+            Seat(id: 3, name: "Thong", frog: .gold, isLocal: false),
         ]
         return Array(everyone.prefix(opponents + 1))
+    }
+
+    /// People around a shared table. Frogs follow seat order so every phone shows the same one.
+    static func people(_ names: [String], local: Int) -> [Seat] {
+        let frogs: [FrogStyle] = [.jade, .black, .red, .gold]
+        return names.enumerated().map { index, name in
+            Seat(
+                id: index,
+                name: index == local ? "You" : name,
+                frog: frogs[index % frogs.count],
+                isLocal: index == local
+            )
+        }
     }
 }
 

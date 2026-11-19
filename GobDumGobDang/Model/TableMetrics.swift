@@ -30,6 +30,8 @@ struct TableMetrics {
 
     let size: CGSize
     let seatCount: Int
+    /// The person holding the phone. Their hand is along the bottom.
+    let humanSeat: Int
     /// The player's hand cards, and the size every card view is rendered at.
     let card: CGSize
     /// The card before the size setting is applied.
@@ -53,9 +55,10 @@ struct TableMetrics {
     /// Scale that draws a card view at the standard size.
     private let standardScale: CGFloat
 
-    init(size: CGSize, seatCount: Int, slotCount: Int, cardScale: CGFloat = 1) {
+    init(size: CGSize, seatCount: Int, slotCount: Int, cardScale: CGFloat = 1, humanSeat: Int = 0) {
         self.size = size
         self.seatCount = seatCount
+        self.humanSeat = humanSeat
         handSize = RoundState.handSize(playerCount: seatCount)
 
         let width = min(max(min(size.width * 0.16, size.height * 0.088), 44), 104)
@@ -128,7 +131,10 @@ struct TableMetrics {
 
     /// Horizontal centre of an opponent's column. Opponents share the top row evenly.
     func opponentCenterX(seat: Int) -> CGFloat {
-        size.width * (CGFloat(seat - 1) + 0.5) / CGFloat(max(seatCount - 1, 1))
+        let columns = max(seatCount - 1, 1)
+        // Seats after the local player, wrapping around, fill the top row from left to right.
+        let index = (seat - humanSeat + seatCount) % seatCount - 1
+        return size.width * (CGFloat(index) + 0.5) / CGFloat(columns)
     }
 
     func opponentBadgeCenter(seat: Int) -> CGPoint {
@@ -154,7 +160,7 @@ struct TableMetrics {
             )
 
         case .hand(let seat, let index, let count):
-            return seat == GameViewModel.humanSeat
+            return seat == humanSeat
                 ? humanHand(index: index, count: count)
                 : opponentHand(seat: seat, index: index, count: count)
 
@@ -176,7 +182,7 @@ struct TableMetrics {
         case .pile(let seat, let index):
             // Captured cards land in a loose heap; the scatter is fixed per card.
             let jitter = card.id
-            let isHuman = seat == GameViewModel.humanSeat
+            let isHuman = seat == humanSeat
             let anchor = isHuman
                 ? CGPoint(x: size.width - 18 - pileWidth / 2, y: humanBar.midY)
                 : opponentPileCenter(seat: seat)

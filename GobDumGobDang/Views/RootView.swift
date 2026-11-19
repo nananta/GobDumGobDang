@@ -10,19 +10,23 @@ struct RootView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var game: GameViewModel?
+    @State private var lobby: TableLobby?
 
     private var matchIsOn: Bool { game != nil }
 
     var body: some View {
         ZStack {
             if let game {
-                GameView(model: game, onRematch: startMatch, onExit: { self.game = nil })
+                GameView(model: game, onRematch: rematch, onExit: { self.game = nil })
                     .id(ObjectIdentifier(game))
                     .transition(.opacity)
             } else {
-                MenuView(config: config, onPlay: startMatch)
+                MenuView(config: config, onPlay: startMatch, onNearby: openNearby, onOnline: openOnline)
                     .transition(.opacity)
             }
+        }
+        .sheet(item: $lobby) { lobby in
+            TableLobbyView(lobby: lobby)
         }
         .animation(.easeInOut(duration: 0.35), value: game.map(ObjectIdentifier.init))
         .onChange(of: matchIsOn) { _, isOn in
@@ -61,5 +65,27 @@ struct RootView: View {
 
     private func startMatch() {
         game = GameViewModel(config: config.wrappedValue)
+    }
+
+    private func rematch() {
+        if let game, game.isMultiplayer {
+            game.nextRound()
+        } else {
+            startMatch()
+        }
+    }
+
+    private func openNearby() {
+        lobby = TableLobby(kind: .nearby, rounds: config.wrappedValue.rounds) { model in
+            lobby = nil
+            game = model
+        }
+    }
+
+    private func openOnline() {
+        lobby = TableLobby(kind: .online, rounds: config.wrappedValue.rounds) { model in
+            lobby = nil
+            game = model
+        }
     }
 }

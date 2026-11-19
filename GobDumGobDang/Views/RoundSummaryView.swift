@@ -87,6 +87,7 @@ struct RoundSummaryView: View {
             return "Round \(model.roundNumber + 1) of \(model.config.rounds) is next."
         }
         if model.humanWonMatch {
+            if model.isMultiplayer { return "You out-fished the table." }
             return "You out-fished the \(model.config.difficulty.title) table."
         }
         return leaders.contains { $0.isHuman } ? "Honours even." : "The next deal may be kinder."
