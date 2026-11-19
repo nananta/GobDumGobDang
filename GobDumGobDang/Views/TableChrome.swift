@@ -6,6 +6,7 @@ import GobEngine
 struct TableMat: View {
     let metrics: TableMetrics
     let stockCount: Int
+    var felt: TableColor = .pond
 
     var body: some View {
         let mat = metrics.mat
@@ -13,11 +14,12 @@ struct TableMat: View {
         ZStack {
             shape
                 .fill(RadialGradient(
-                    colors: [Theme.pondBright.opacity(0.5), Theme.pond.opacity(0.55), Theme.pondDeep.opacity(0.7)],
+                    colors: felt.shades,
                     center: .center,
                     startRadius: 10,
                     endRadius: max(mat.width, mat.height) * 0.62
                 ))
+                .animation(.easeInOut(duration: 0.35), value: felt)
                 .overlay { shape.strokeBorder(Theme.gold.opacity(0.4), lineWidth: 1.2) }
                 .overlay { shape.inset(by: 5).strokeBorder(Theme.gold.opacity(0.14), lineWidth: 1) }
                 .frame(width: mat.width, height: mat.height)

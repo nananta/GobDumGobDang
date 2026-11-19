@@ -273,6 +273,7 @@ final class GameViewModel {
     func select(_ card: Card) {
         guard canPlay(card), selected != card else { return }
         Haptics.select()
+        Sound.select()
         withAnimation(.snappy(duration: 0.22)) { selected = card }
     }
 
@@ -415,6 +416,7 @@ final class GameViewModel {
         elevated.insert(card.id)
         withAnimation(travel) { zones[card.id] = .reveal }
         Haptics.place()
+        Sound.place()
         try await pause(0.85)
     }
 
@@ -436,6 +438,7 @@ final class GameViewModel {
                 zones[card.id] = .layout(slot: slot)
             }
             Haptics.place()
+            Sound.place()
             try await pause(0.5)
             elevated.remove(card.id)
             return
@@ -458,6 +461,7 @@ final class GameViewModel {
         if multiplier > 1, points > 0 {
             showStamp(multiplier, at: slot)
             Haptics.multiplier()
+            Sound.multiplier()
             withAnimation(.spring(duration: 0.4 * pace, bounce: 0.6)) {
                 bursting = Set(cards.map(\.id))
             }
@@ -468,6 +472,7 @@ final class GameViewModel {
         let firstIndex = round.captured[seat].count - cards.count
         elevated.formUnion(cards.map(\.id))
         Haptics.capture()
+        Sound.capture()
         withAnimation(.spring(duration: 0.5 * pace, bounce: 0.1)) {
             for (offset, card) in cards.enumerated() {
                 if let held = slots.firstIndex(of: card) { slots[held] = nil }
@@ -495,14 +500,17 @@ final class GameViewModel {
         if isLastRound {
             MatchRecord.add(won: humanWonMatch, against: config.difficulty)
             Haptics.finish(won: humanWonMatch)
+            Sound.finish(won: humanWonMatch)
         } else {
             Haptics.finish(won: roundLeaders.contains { $0.isHuman })
+            Sound.finish(won: roundLeaders.contains { $0.isHuman })
         }
     }
 
     // MARK: Dealing
 
     private func dealCards() async throws {
+        Sound.deal()
         try await pause(0.7)
         let handSize = RoundState.handSize(playerCount: seats.count)
         let leader = round.current
@@ -523,6 +531,7 @@ final class GameViewModel {
                 zones[card.id] = .layout(slot: slots.count - 1)
             }
             Haptics.place()
+            Sound.place()
             try await pause(0.14)
         }
         try await pause(0.4)

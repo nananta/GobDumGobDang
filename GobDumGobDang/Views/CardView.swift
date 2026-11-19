@@ -300,16 +300,17 @@ struct CardFace: View {
     }
 }
 
-/// Lacquer-red back with a gold lattice and a frog medallion.
+/// A lacquered back with a gold lattice and a frog medallion. The lacquer colour is the deck.
 struct CardBack: View {
     let width: CGFloat
+    var style: DeckStyle = .red
 
     var body: some View {
         let corner = width * 0.1
         ZStack {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .fill(LinearGradient(
-                    colors: [Color(hex: 0xA52232), Color(hex: 0x5B0D1A)],
+                    colors: [style.light, style.dark],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ))
@@ -326,7 +327,7 @@ struct CardBack: View {
                     lattice.addLine(to: CGPoint(x: offset, y: size.height))
                     offset += spacing
                 }
-                context.stroke(lattice, with: .color(Theme.gold.opacity(0.32)), lineWidth: max(0.5, size.width * 0.01))
+                context.stroke(lattice, with: .color(latticeColor.opacity(style == .gold ? 0.5 : 0.32)), lineWidth: max(0.5, size.width * 0.01))
             }
             .padding(width * 0.09)
             .clipShape(RoundedRectangle(cornerRadius: corner * 0.5, style: .continuous))
@@ -336,7 +337,7 @@ struct CardBack: View {
                 .padding(width * 0.07)
 
             Circle()
-                .fill(Color(hex: 0x5B0D1A))
+                .fill(style.dark)
                 .overlay { Circle().strokeBorder(Theme.gold.opacity(0.85), lineWidth: max(0.8, width * 0.018)) }
                 .frame(width: width * 0.5, height: width * 0.5)
             FrogView(style: .gold)
@@ -346,6 +347,11 @@ struct CardBack: View {
                 .strokeBorder(.black.opacity(0.35), lineWidth: 0.6)
         }
         .frame(width: width, height: width * Card.aspect)
+    }
+
+    /// Gold lines vanish into a gold back, so that deck is ruled in cream instead.
+    private var latticeColor: Color {
+        style == .gold ? Theme.cream : Theme.gold
     }
 }
 
@@ -387,6 +393,7 @@ struct PlayingCardView: View {
     let card: Card
     let width: CGFloat
     var faceUp: Bool
+    var deck: DeckStyle = .red
     var showsPoints = true
     var multiplier: Int? = nil
     var pointValue: Int? = nil
@@ -409,7 +416,7 @@ struct PlayingCardView: View {
                 multiplier: multiplier,
                 pointValue: pointValue
             ),
-            back: CardBack(width: width)
+            back: CardBack(width: width, style: deck)
         )
         .overlay {
             shape.fill(.black.opacity(dimmed ? 0.42 : 0))

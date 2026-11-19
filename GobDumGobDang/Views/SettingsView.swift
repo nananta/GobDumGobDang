@@ -5,10 +5,13 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage(SettingsKey.cardSize) private var cardSize = CardSize.standard
+    @AppStorage(SettingsKey.deckStyle) private var deckStyle = DeckStyle.red
+    @AppStorage(SettingsKey.tableColor) private var tableColor = TableColor.pond
     @AppStorage(SettingsKey.pointBadges) private var showsPoints = true
     @AppStorage(SettingsKey.hints) private var showsHints = true
     @AppStorage(SettingsKey.fastAnimations) private var fastAnimations = false
     @AppStorage(SettingsKey.haptics) private var haptics = true
+    @AppStorage(SettingsKey.sound) private var sound = true
     @AppStorage(SettingsKey.ruleMods) private var ruleMods = true
 
     var body: some View {
@@ -45,9 +48,36 @@ struct SettingsView: View {
                     Text("The ace of clubs scores half the ace of spades, and each deal marks three cards ×2 and three cards ×3. A marked card multiplies the points of its capture. Applies to the next deal.")
                 }
 
-                Section("Feel") {
+                Section {
                     Toggle("Faster animations", isOn: $fastAnimations)
                     Toggle("Haptics", isOn: $haptics)
+                    Toggle("Sound", isOn: $sound)
+                } header: {
+                    Text("Feel")
+                } footer: {
+                    Text("Sound is quiet music and soft card noises during a match. The phone's silent switch mutes it too.")
+                }
+
+                Section {
+                    LookPreview(deck: deckStyle, table: tableColor)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Deck · \(deckStyle.title)")
+                            .font(.ui(13, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .accessibilityHidden(true)
+                        DeckStylePicker(selection: $deckStyle)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Table · \(tableColor.title)")
+                            .font(.ui(13, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .accessibilityHidden(true)
+                        TableColorPicker(selection: $tableColor)
+                    }
+                } header: {
+                    Text("Look")
+                } footer: {
+                    Text("The deck is the back of the cards. The table is the felt they are dealt onto. Both can be changed during a match.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -90,6 +120,33 @@ private struct CardSizePreview: View {
         .frame(height: tallest, alignment: .bottom)
         .padding(.vertical, 6)
         .animation(.snappy(duration: 0.25), value: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A card back and the ace of spades on the chosen felt, so the two choices can be seen together.
+private struct LookPreview: View {
+    let deck: DeckStyle
+    let table: TableColor
+
+    var body: some View {
+        ZStack {
+            FeltSwatch(table: table, cornerRadius: 16, endRadius: 160)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Theme.gold.opacity(0.4), lineWidth: 1)
+                }
+            HStack(spacing: 14) {
+                CardBack(width: 52, style: deck)
+                CardFace(card: Card(rank: 1, suit: .spades), width: 52)
+            }
+            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 108)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .animation(.snappy(duration: 0.25), value: deck)
+        .animation(.snappy(duration: 0.25), value: table)
         .accessibilityHidden(true)
     }
 }

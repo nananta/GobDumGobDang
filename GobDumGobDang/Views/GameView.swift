@@ -9,6 +9,8 @@ struct GameView: View {
     let onExit: () -> Void
 
     @AppStorage(SettingsKey.cardSize) private var cardSize = CardSize.standard
+    @AppStorage(SettingsKey.deckStyle) private var deckStyle = DeckStyle.red
+    @AppStorage(SettingsKey.tableColor) private var tableColor = TableColor.pond
     @AppStorage(SettingsKey.pointBadges) private var showsPoints = true
     @AppStorage(SettingsKey.hints) private var showsHints = true
     @AppStorage(SettingsKey.fastAnimations) private var fastAnimations = false
@@ -46,7 +48,7 @@ struct GameView: View {
                 cardScale: cardSize.scale
             )
             ZStack {
-                TableMat(metrics: metrics, stockCount: model.round.stock.count)
+                TableMat(metrics: metrics, stockCount: model.round.stock.count, felt: tableColor)
                     .contentShape(Rectangle())
                     .onTapGesture { model.deselect() }
 
@@ -195,6 +197,7 @@ struct GameView: View {
                 card: card,
                 width: metrics.card.width,
                 faceUp: placement.faceUp,
+                deck: deckStyle,
                 showsPoints: showsPoints,
                 multiplier: model.round.multiplier(for: card),
                 pointValue: model.round.points(of: card),

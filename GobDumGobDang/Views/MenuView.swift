@@ -6,6 +6,9 @@ struct MenuView: View {
     @Binding var config: MatchConfig
     let onPlay: () -> Void
 
+    @AppStorage(SettingsKey.deckStyle) private var deckStyle = DeckStyle.red
+    @AppStorage(SettingsKey.tableColor) private var tableColor = TableColor.pond
+
     @State private var sheet: MenuSheet?
 
     private enum MenuSheet: String, Identifiable {
@@ -22,6 +25,7 @@ struct MenuView: View {
                 setup
                 Button("Deal the cards", action: onPlay)
                     .buttonStyle(GoldButtonStyle())
+                look
                 HStack(spacing: 12) {
                     Button("How to play") { sheet = .rules }
                     Button("Settings") { sheet = .settings }
@@ -111,12 +115,34 @@ struct MenuView: View {
         .background(PanelBackground())
     }
 
-    private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+    private var look: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            field("Deck", value: deckStyle.title) {
+                DeckStylePicker(selection: $deckStyle)
+            }
+            field("Table", value: tableColor.title) {
+                TableColorPicker(selection: $tableColor)
+            }
+        }
+        .padding(18)
+        .background(PanelBackground())
+    }
+
+    private func field(_ label: String, value: String? = nil, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label.uppercased())
-                .font(.ui(11, weight: .heavy))
-                .tracking(1.6)
-                .foregroundStyle(Theme.gold.opacity(0.9))
+            HStack(alignment: .firstTextBaseline) {
+                Text(label.uppercased())
+                    .font(.ui(11, weight: .heavy))
+                    .tracking(1.6)
+                    .foregroundStyle(Theme.gold.opacity(0.9))
+                Spacer(minLength: 8)
+                if let value {
+                    Text(value)
+                        .font(.ui(12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .accessibilityHidden(true)
+                }
+            }
             content()
         }
     }

@@ -6,8 +6,12 @@ struct RootView: View {
     @AppStorage(SettingsKey.opponents) private var opponents = MatchConfig().opponents
     @AppStorage(SettingsKey.difficulty) private var difficulty = MatchConfig().difficulty.rawValue
     @AppStorage(SettingsKey.rounds) private var rounds = MatchConfig().rounds
+    @AppStorage(SettingsKey.sound) private var sound = true
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var game: GameViewModel?
+
+    private var matchIsOn: Bool { game != nil }
 
     var body: some View {
         ZStack {
@@ -21,6 +25,19 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: game.map(ObjectIdentifier.init))
+        .onChange(of: matchIsOn) { _, isOn in
+            if isOn { Sound.matchStarted() } else { Sound.matchEnded() }
+        }
+        .onChange(of: sound) { _, isOn in
+            Sound.soundSettingChanged(isOn)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Sound.returnedToForeground()
+            } else {
+                Sound.leftForeground()
+            }
+        }
     }
 
     /// The setup lives in UserDefaults; anything unrecognised falls back to the defaults.
