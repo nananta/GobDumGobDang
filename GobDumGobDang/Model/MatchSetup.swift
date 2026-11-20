@@ -109,6 +109,7 @@ nonisolated enum SettingsKey {
     static let ruleMods = "settings.ruleMods"
     static let deckStyle = "settings.deckStyle"
     static let tableColor = "settings.tableColor"
+    static let playerName = "settings.playerName"
     static let opponents = "setup.opponents"
     static let difficulty = "setup.difficulty"
     static let rounds = "setup.rounds"

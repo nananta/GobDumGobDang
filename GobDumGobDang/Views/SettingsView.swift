@@ -13,10 +13,26 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.haptics) private var haptics = true
     @AppStorage(SettingsKey.sound) private var sound = true
     @AppStorage(SettingsKey.ruleMods) private var ruleMods = true
+    @AppStorage(SettingsKey.playerName) private var playerName = ""
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    TextField("Your name", text: $playerName)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .onChange(of: playerName) { _, newValue in
+                            let limited = PlayerName.typed(newValue)
+                            if limited != newValue { playerName = limited }
+                        }
+                } header: {
+                    Text("Your name")
+                } footer: {
+                    Text("This is the name other players see. Leave it blank and a nearby table uses the name from this phone, while an online table uses your Game Center name.")
+                }
+
                 Section {
                     Picker("Card size", selection: $cardSize) {
                         ForEach(CardSize.allCases) { size in

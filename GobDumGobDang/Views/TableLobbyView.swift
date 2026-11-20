@@ -198,6 +198,7 @@ final class TableLobby: Identifiable {
 struct TableLobbyView: View {
     @Environment(\.dismiss) private var dismiss
     let lobby: TableLobby
+    @AppStorage(SettingsKey.playerName) private var playerName = ""
     @State private var didPresentOnline = false
 
     var body: some View {
@@ -243,6 +244,7 @@ struct TableLobbyView: View {
         switch lobby.phase {
         case .choose:
             VStack(spacing: 12) {
+                nameField
                 Button("Host a table", action: lobby.host)
                     .buttonStyle(GoldButtonStyle())
                 Button("Join a table", action: lobby.browse)
@@ -270,6 +272,30 @@ struct TableLobbyView: View {
             ProgressView().tint(Theme.gold)
         case .online:
             ProgressView().tint(Theme.gold)
+        }
+    }
+
+    private var nameField: some View {
+        let shown = PlayerName.forNearby(saved: playerName, deviceName: UIDevice.current.name)
+        return VStack(alignment: .leading, spacing: 8) {
+            TextField("Your name", text: $playerName)
+                .font(.ui(16, weight: .bold))
+                .foregroundStyle(.white)
+                .textContentType(.name)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(PanelBackground(cornerRadius: 16))
+                .onChange(of: playerName) { _, newValue in
+                    let limited = PlayerName.typed(newValue)
+                    if limited != newValue { playerName = limited }
+                }
+            Text("Others at the table see \(shown).")
+                .font(.ui(13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.65))
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

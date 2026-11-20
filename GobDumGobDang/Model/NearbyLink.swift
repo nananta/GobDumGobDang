@@ -23,8 +23,8 @@ final class NearbyLink: NSObject, TableTransport {
     private var handedToMatch = false
 
     override init() {
-        let raw = UIDevice.current.name
-        name = raw.isEmpty ? "Player" : String(raw.prefix(40))
+        let saved = UserDefaults.standard.string(forKey: SettingsKey.playerName) ?? ""
+        name = PlayerName.forNearby(saved: saved, deviceName: UIDevice.current.name)
         me = MCPeerID(displayName: name)
         session = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
         super.init()

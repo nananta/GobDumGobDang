@@ -26,8 +26,8 @@ final class OnlineLink: NSObject, TableTransport {
     }
 
     var name: String {
-        let display = GKLocalPlayer.local.displayName
-        return display.isEmpty ? "Player" : display
+        let saved = UserDefaults.standard.string(forKey: SettingsKey.playerName) ?? ""
+        return PlayerName.forOnline(saved: saved, gameCenterName: GKLocalPlayer.local.displayName)
     }
 
     init(rounds: Int) {
@@ -181,12 +181,16 @@ extension OnlineLink: GKMatchDelegate {
     }
 
     nonisolated func match(_ match: GKMatch, player: GKPlayer, didChange state: GKPlayerConnectionState) {
-        let playerName = player.displayName
+        let display = player.displayName
+        let playerToken = player.teamPlayerID.isEmpty ? player.gamePlayerID : player.teamPlayerID
         let disconnected = state == .disconnected
+        let connected = state == .connected
         Task { @MainActor in
             if disconnected, self.started {
-                self.onMessage?(.leave(name: playerName.isEmpty ? "A player" : playerName))
-            } else if state == .connected {
+                let known = self.people.first { $0.token == playerToken }?.name
+                let playerName = known ?? (display.isEmpty ? "A player" : display)
+                self.onMessage?(.leave(name: playerName))
+            } else if connected {
                 self.send(.hello(token: self.token, name: self.name))
             }
         }
