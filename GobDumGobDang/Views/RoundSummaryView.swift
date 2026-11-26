@@ -8,7 +8,7 @@ struct RoundSummaryView: View {
     let onRematch: () -> Void
     let onExit: () -> Void
 
-    @State private var isBobbing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isMatchOver: Bool { model.stage == .matchOver }
     private var leaders: [Seat] { isMatchOver ? model.matchLeaders : model.roundLeaders }
@@ -21,18 +21,7 @@ struct RoundSummaryView: View {
             }
 
             VStack(spacing: 14) {
-                HStack(spacing: -14) {
-                    ForEach(leaders) { seat in
-                        FrogView(style: seat.frog, hat: isMatchOver ? .crown : nil)
-                            .frame(width: 84, height: 84)
-                    }
-                }
-                .offset(y: isBobbing ? -5 : 3)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                        isBobbing = true
-                    }
-                }
+                crownedFrogs
 
                 VStack(spacing: 5) {
                     Text(headline)
@@ -91,6 +80,26 @@ struct RoundSummaryView: View {
             return "You out-fished the \(model.config.difficulty.title) table."
         }
         return leaders.contains { $0.isHuman } ? "Honours even." : "The next deal may be kinder."
+    }
+
+    /// A small bob, stepped rather than tied to the display, so the results screen can rest.
+    private var crownedFrogs: some View {
+        let row = HStack(spacing: -14) {
+            ForEach(leaders) { seat in
+                FrogView(style: seat.frog, hat: isMatchOver ? .crown : nil)
+                    .frame(width: 84, height: 84)
+            }
+        }
+        return Group {
+            if reduceMotion {
+                row.offset(y: -1)
+            } else {
+                TimelineView(.periodic(from: .now, by: 1.0 / 8)) { timeline in
+                    let wave = sin(timeline.date.timeIntervalSinceReferenceDate * 2 * .pi / 2.2)
+                    row.offset(y: -1 - 4 * wave)
+                }
+            }
+        }
     }
 
     private func row(for standing: Standing) -> some View {

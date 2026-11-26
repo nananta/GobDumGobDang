@@ -92,20 +92,15 @@ struct PondBackground: View {
 
     var scene = Scene.table
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// The drift is a slow sine, so a couple of frames a second still reads as moving water.
+    /// A display-linked timeline rebuilt this full-screen mesh on every refresh and held the
+    /// GPU awake for the whole match.
+    private static let driftInterval: TimeInterval = 0.5
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { timeline in
-            MeshGradient(
-                width: 3,
-                height: 3,
-                points: Self.points(at: timeline.date.timeIntervalSinceReferenceDate),
-                colors: [
-                    Theme.abyss, Theme.pondDeep, Theme.abyss,
-                    Theme.pondDeep, Theme.pondBright, Theme.pond,
-                    Theme.abyss, Theme.pond, Theme.abyss,
-                ]
-            )
-        }
+        water
         .overlay {
             Canvas { context, size in
                 for item in Self.decor(for: scene) {
@@ -133,6 +128,29 @@ struct PondBackground: View {
             )
         }
         .ignoresSafeArea()
+    }
+
+    @ViewBuilder private var water: some View {
+        if reduceMotion || scenePhase != .active {
+            mesh(at: 0)
+        } else {
+            TimelineView(.periodic(from: .now, by: Self.driftInterval)) { timeline in
+                mesh(at: timeline.date.timeIntervalSinceReferenceDate)
+            }
+        }
+    }
+
+    private func mesh(at time: TimeInterval) -> some View {
+        MeshGradient(
+            width: 3,
+            height: 3,
+            points: Self.points(at: time),
+            colors: [
+                Theme.abyss, Theme.pondDeep, Theme.abyss,
+                Theme.pondDeep, Theme.pondBright, Theme.pond,
+                Theme.abyss, Theme.pond, Theme.abyss,
+            ]
+        )
     }
 
     /// Interior control points wander a little; corners and edges stay pinned to the frame.
@@ -203,33 +221,43 @@ struct PetalRain: View {
         )
     }
     @State private var start = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation) { timeline in
-            Canvas { context, size in
-                let elapsed = timeline.date.timeIntervalSince(start)
-                for petal in petals {
-                    // Each petal loops from just above the top edge to just below the bottom.
-                    let progress = ((elapsed - petal.delay) * petal.speed).truncatingRemainder(dividingBy: 1.2)
-                    guard progress > 0 else { continue }
-                    let x = (petal.x + sin(elapsed * petal.spin + petal.delay) * petal.sway) * size.width
-                    let y = (progress - 0.1) * size.height
-                    var layer = context
-                    layer.translateBy(x: x, y: y)
-                    layer.rotate(by: .radians(elapsed * petal.spin + petal.delay))
-                    var shape = Path()
-                    shape.move(to: CGPoint(x: 0, y: -petal.size))
-                    shape.addQuadCurve(to: CGPoint(x: 0, y: petal.size), control: CGPoint(x: petal.size * 0.9, y: 0))
-                    shape.addQuadCurve(to: CGPoint(x: 0, y: -petal.size), control: CGPoint(x: -petal.size * 0.9, y: 0))
-                    layer.fill(shape, with: .linearGradient(
-                        Gradient(colors: [Color(hex: 0xFFE3EC), Theme.lotus, Theme.lotusDeep]),
-                        startPoint: CGPoint(x: 0, y: -petal.size),
-                        endPoint: CGPoint(x: 0, y: petal.size)
-                    ))
+        Group {
+            if reduceMotion {
+                field(at: 1)
+            } else {
+                TimelineView(.periodic(from: .now, by: 1.0 / 30)) { timeline in
+                    field(at: timeline.date.timeIntervalSince(start))
                 }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func field(at elapsed: TimeInterval) -> some View {
+        Canvas { context, size in
+            for petal in petals {
+                // Each petal loops from just above the top edge to just below the bottom.
+                let progress = ((elapsed - petal.delay) * petal.speed).truncatingRemainder(dividingBy: 1.2)
+                guard progress > 0 else { continue }
+                let x = (petal.x + sin(elapsed * petal.spin + petal.delay) * petal.sway) * size.width
+                let y = (progress - 0.1) * size.height
+                var layer = context
+                layer.translateBy(x: x, y: y)
+                layer.rotate(by: .radians(elapsed * petal.spin + petal.delay))
+                var shape = Path()
+                shape.move(to: CGPoint(x: 0, y: -petal.size))
+                shape.addQuadCurve(to: CGPoint(x: 0, y: petal.size), control: CGPoint(x: petal.size * 0.9, y: 0))
+                shape.addQuadCurve(to: CGPoint(x: 0, y: -petal.size), control: CGPoint(x: -petal.size * 0.9, y: 0))
+                layer.fill(shape, with: .linearGradient(
+                    Gradient(colors: [Color(hex: 0xFFE3EC), Theme.lotus, Theme.lotusDeep]),
+                    startPoint: CGPoint(x: 0, y: -petal.size),
+                    endPoint: CGPoint(x: 0, y: petal.size)
+                ))
+            }
+        }
     }
 }

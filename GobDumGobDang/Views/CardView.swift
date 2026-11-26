@@ -122,9 +122,6 @@ struct MultiplierBadge: View {
     /// Width of the card the stamp sits on.
     let size: CGFloat
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var glows = false
-
     private var isHot: Bool { factor >= 3 }
 
     var body: some View {
@@ -140,16 +137,7 @@ struct MultiplierBadge: View {
                 Capsule().strokeBorder(Theme.cream, lineWidth: max(1.5, size * 0.035))
             }
             .frame(maxWidth: size * 0.9)
-            .shadow(
-                color: (isHot ? Theme.lotus : Theme.gold).opacity(glows ? 0.95 : 0.4),
-                radius: glows ? size * 0.12 : size * 0.04
-            )
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
-                    glows = true
-                }
-            }
+            .shadow(color: (isHot ? Theme.lotus : Theme.gold).opacity(0.7), radius: size * 0.08)
             .accessibilityHidden(true)
     }
 
@@ -431,7 +419,7 @@ struct PlayingCardView: View {
             case .none:
                 EmptyView()
             case .target:
-                PulsingRing(cornerRadius: width * 0.1, lineWidth: max(2.5, width * 0.045))
+                TargetRing(cornerRadius: width * 0.1, lineWidth: max(2.5, width * 0.045))
             case .hint:
                 shape.strokeBorder(Theme.gold.opacity(0.9), lineWidth: max(1.5, width * 0.028))
             }
@@ -490,20 +478,15 @@ struct CardAccessibility: Equatable {
     static let flipped = CardAccessibility(identifier: "flipped-card", hint: "Flipped from the stock")
 }
 
-private struct PulsingRing: View {
+/// A steady gold edge on a card the player can take. It used to pulse, which kept the
+/// whole table redrawing while they decided.
+private struct TargetRing: View {
     let cornerRadius: CGFloat
     let lineWidth: CGFloat
-    @State private var isBright = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .strokeBorder(Theme.gold, lineWidth: lineWidth)
-            .shadow(color: Theme.gold, radius: isBright ? 10 : 3)
-            .opacity(isBright ? 1 : 0.55)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
-                    isBright = true
-                }
-            }
+            .shadow(color: Theme.gold.opacity(0.85), radius: 6)
     }
 }

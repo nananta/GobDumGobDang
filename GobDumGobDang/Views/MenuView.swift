@@ -205,7 +205,11 @@ private struct ChoiceBar<Value: Hashable, Label: View>: View {
 
 /// The black frog and the red frog on their lily pads, eyeing the ace of spades between them.
 private struct MenuHero: View {
-    @State private var isFloating = false
+    /// A slow float does not need a display link. Eight steps a second keeps the motion
+    /// and lets the screen rest in between.
+    private static let step: TimeInterval = 1.0 / 8
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
@@ -226,46 +230,67 @@ private struct MenuHero: View {
                     }
                 }
 
-                Mascot(style: .black, blinkDelay: 2.4)
-                    .frame(width: frogSize, height: frogSize)
-                    .position(x: leftX, y: groundY - frogSize * 0.12)
-                Mascot(style: .red, blinkDelay: 3.3)
-                    .frame(width: frogSize, height: frogSize)
-                    .position(x: rightX, y: groundY - frogSize * 0.12)
-
-                CardFace(card: Card(rank: 1, suit: .spades), width: proxy.size.height * 0.5)
-                    .shadow(color: Theme.gold.opacity(0.55), radius: 16)
-                    .rotationEffect(.degrees(isFloating ? 5 : -5))
-                    .offset(y: isFloating ? -7 : 5)
-                    .position(x: proxy.size.width / 2, y: proxy.size.height * 0.48)
-            }
-            .onAppear {
-                withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
-                    isFloating = true
+                if reduceMotion {
+                    posed(frogSize: frogSize, leftX: leftX, rightX: rightX, groundY: groundY, cardWidth: proxy.size.height * 0.5, cardY: proxy.size.height * 0.48, at: 0)
+                } else {
+                    TimelineView(.periodic(from: .now, by: Self.step)) { timeline in
+                        posed(
+                            frogSize: frogSize,
+                            leftX: leftX,
+                            rightX: rightX,
+                            groundY: groundY,
+                            cardWidth: proxy.size.height * 0.5,
+                            cardY: proxy.size.height * 0.48,
+                            at: timeline.date.timeIntervalSinceReferenceDate
+                        )
+                    }
                 }
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private func posed(
+        frogSize: CGFloat,
+        leftX: CGFloat,
+        rightX: CGFloat,
+        groundY: CGFloat,
+        cardWidth: CGFloat,
+        cardY: CGFloat,
+        at time: TimeInterval
+    ) -> some View {
+        let float = sin(time * 2 * .pi / 5.2)
+        let breath = sin(time * 2 * .pi / 2.8)
+        return ZStack {
+            Mascot(style: .black, breath: breath, blinkDelay: 2.4)
+                .frame(width: frogSize, height: frogSize)
+                .position(x: leftX, y: groundY - frogSize * 0.12)
+            Mascot(style: .red, breath: breath, blinkDelay: 3.3)
+                .frame(width: frogSize, height: frogSize)
+                .position(x: rightX, y: groundY - frogSize * 0.12)
+
+            CardFace(card: Card(rank: 1, suit: .spades), width: cardWidth)
+                .shadow(color: Theme.gold.opacity(0.55), radius: 16)
+                .rotationEffect(.degrees(5 * float))
+                .offset(y: -1 - 6 * float)
+                .position(x: (leftX + rightX) / 2, y: cardY)
+        }
     }
 }
 
 /// A frog that breathes and blinks now and then.
 private struct Mascot: View {
     let style: FrogStyle
+    /// -1...1, one breath every 2.8 seconds.
+    let breath: Double
     let blinkDelay: Double
 
     @State private var eyesClosed = false
-    @State private var isBreathing = false
 
     var body: some View {
         FrogView(style: style, eyesClosed: eyesClosed)
-            .scaleEffect(x: isBreathing ? 1.03 : 1, y: isBreathing ? 0.97 : 1.02, anchor: .bottom)
+            .scaleEffect(x: 1.015 + 0.015 * breath, y: 0.995 - 0.025 * breath, anchor: .bottom)
             .shadow(color: .black.opacity(0.35), radius: 8, y: 6)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
-                    isBreathing = true
-                }
-            }
             .task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(blinkDelay))

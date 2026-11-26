@@ -104,7 +104,7 @@ struct PlayerBadge: View {
 /// Three dots that take turns rising while an opponent decides.
 struct ThinkingDots: View {
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20)) { timeline in
+        TimelineView(.periodic(from: .now, by: 1.0 / 10)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
             HStack(spacing: 2.5) {
                 ForEach(0..<3, id: \.self) { index in
