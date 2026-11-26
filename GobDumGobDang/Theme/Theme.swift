@@ -33,6 +33,10 @@ enum Theme {
     static let lotus = Color(hex: 0xF4A6C0)
     static let lotusDeep = Color(hex: 0xD9608C)
 
+    /// Whose turn it is. Bright enough to read on a lily pad, and apart from the gold scores.
+    static let turn = Color(hex: 0x5CFF8A)
+    static let turnDeep = Color(hex: 0x0E6B3C)
+
     static let goldGradient = LinearGradient(
         colors: [goldLight, gold, goldDeep],
         startPoint: .top,

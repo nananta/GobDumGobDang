@@ -97,6 +97,7 @@ struct PlayerBadge: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityHint(isActive ? "Current turn" : "")
     }
 }
 
@@ -119,22 +120,28 @@ struct ThinkingDots: View {
 }
 
 /// The line of guidance above the player's hand. Becomes a gold button when one tap would
-/// finish the move.
+/// finish the move, and pops into a green pill while it is this player's turn.
 struct StatusPill: View {
     let status: GameViewModel.Status
+    var isYourTurn = false
     let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             switch status {
             case .message(let text):
                 Text(text)
-                    .font(.ui(13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .font(.ui(13, weight: isYourTurn ? .bold : .semibold))
+                    .foregroundStyle(.white.opacity(isYourTurn ? 1 : 0.92))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(Theme.panelFill, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1) }
+                    .background(isYourTurn ? Theme.turnDeep.opacity(0.92) : Theme.panelFill, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(isYourTurn ? Theme.turn : Theme.panelStroke, lineWidth: isYourTurn ? 1.75 : 1)
+                    }
+                    .shadow(color: isYourTurn ? Theme.turn.opacity(0.55) : .clear, radius: isYourTurn ? 10 : 0)
             case .action(let text):
                 Button(text, action: action)
                     .buttonStyle(GoldButtonStyle(compact: true))
@@ -144,8 +151,13 @@ struct StatusPill: View {
         .minimumScaleFactor(0.75)
         .accessibilityIdentifier("status")
         .id(status)
-        .transition(.opacity.combined(with: .scale(scale: 0.92)))
-        .animation(.snappy(duration: 0.25), value: status)
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: isYourTurn ? 0.72 : 0.92)))
+        .animation(pillAnimation, value: status)
+    }
+
+    private var pillAnimation: Animation {
+        guard !reduceMotion else { return .linear(duration: 0) }
+        return isYourTurn ? .spring(duration: 0.4, bounce: 0.48) : .snappy(duration: 0.25)
     }
 }
 

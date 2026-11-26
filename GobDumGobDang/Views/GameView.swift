@@ -165,7 +165,9 @@ struct GameView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Shows captured cards")
 
-            StatusPill(status: model.status) { model.playSelected() }
+            StatusPill(status: model.status, isYourTurn: model.activeSeat == model.localSeat) {
+                model.playSelected()
+            }
                 .frame(maxWidth: .infinity)
 
             // Room for the player's capture pile, which is drawn in the card layer.

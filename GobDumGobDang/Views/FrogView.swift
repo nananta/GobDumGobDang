@@ -65,10 +65,14 @@ struct FrogView: View {
 }
 
 /// A frog sitting on a lily-pad disc, used as a player's portrait.
+/// On that player's turn the disc pops and rings in green, so the active seat reads at a glance.
 struct FrogAvatar: View {
     var style: FrogStyle
     var size: CGFloat
     var isActive = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var emphasis: CGFloat = 1
 
     var body: some View {
         ZStack {
@@ -85,10 +89,57 @@ struct FrogAvatar: View {
         }
         .frame(width: size, height: size)
         .overlay {
-            Circle().strokeBorder(isActive ? Theme.gold : .white.opacity(0.28), lineWidth: isActive ? 2.5 : 1)
+            Circle().strokeBorder(isActive ? Theme.turn : .white.opacity(0.28), lineWidth: isActive ? 3.5 : 1)
         }
-        .shadow(color: isActive ? Theme.gold.opacity(0.75) : .black.opacity(0.3), radius: isActive ? 9 : 3)
-        .animation(.easeInOut(duration: 0.3), value: isActive)
+        .overlay {
+            if isActive {
+                Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.25).padding(2.5)
+            }
+        }
+        .shadow(color: isActive ? Theme.turn.opacity(0.9) : .black.opacity(0.3), radius: isActive ? 12 : 3)
+        .animation(.easeOut(duration: 0.25), value: isActive)
+        .scaleEffect(emphasis)
+        .background {
+            if isActive, !reduceMotion {
+                TurnRipple()
+            }
+        }
+        .onAppear {
+            guard isActive else { return }
+            playTurnCue(true)
+        }
+        .onChange(of: isActive) { _, active in
+            playTurnCue(active)
+        }
+    }
+
+    /// Springs the portrait up. It settles a little larger, so the green ring stays easy to spot.
+    private func playTurnCue(_ active: Bool) {
+        let settle: CGFloat = active ? 1.08 : 1
+        guard active, !reduceMotion else {
+            withAnimation(.easeOut(duration: reduceMotion ? 0 : 0.2)) { emphasis = settle }
+            return
+        }
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) { emphasis = 0.78 }
+        withAnimation(.spring(duration: 0.42, bounce: 0.62)) { emphasis = settle }
+    }
+}
+
+/// A green ring that washes outward once, when a portrait becomes the active seat.
+private struct TurnRipple: View {
+    @State private var expanded = false
+
+    var body: some View {
+        Circle()
+            .stroke(Theme.turn, lineWidth: expanded ? 1.5 : 6)
+            .scaleEffect(expanded ? 1.7 : 0.86)
+            .opacity(expanded ? 0 : 0.9)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.55)) { expanded = true }
+            }
+            .allowsHitTesting(false)
     }
 }
 
