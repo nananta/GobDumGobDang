@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Gob Dum Gob Dang</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="table" aria-hidden="true"></canvas>
+
+    <section id="menu" class="screen">
+      <div class="sheet">
+        <header class="title">
+          <h1>กบดำ กบแดง</h1>
+          <p class="en">GOB DUM GOB DANG</p>
+          <p class="sub">Black Frog · Red Frog</p>
+        </header>
+        <div class="hero" id="hero"></div>
+        <div class="panel">
+          <label>Opponents</label>
+          <div class="choices" id="opponents"></div>
+          <label>Difficulty</label>
+          <div class="choices" id="difficulty"></div>
+          <p class="blurb" id="blurb"></p>
+          <label>Match length</label>
+          <div class="choices" id="rounds"></div>
+        </div>
+        <button class="gold" id="deal">Deal the cards</button>
+        <div class="row">
+          <button class="ghost" id="nearby">Play nearby</button>
+          <button class="ghost" id="online">Play online</button>
+        </div>
+        <div class="panel">
+          <label>Deck <span id="deck-name"></span></label>
+          <div class="choices decks" id="decks"></div>
+          <label>Table <span id="table-name"></span></label>
+          <div class="choices felts" id="felts"></div>
+        </div>
+        <div class="row">
+          <button class="ghost" id="open-rules">How to play</button>
+          <button class="ghost" id="open-settings">Settings</button>
+        </div>
+        <p class="record" id="record"></p>
+      </div>
+    </section>
+
+    <section id="lobby" class="screen hidden">
+      <div class="sheet">
+        <div class="lobby-head">
+          <button class="ghost" id="lobby-cancel">Cancel</button>
+          <h2>Wi-Fi</h2>
+        </div>
+        <p class="status-line" id="lobby-status"></p>
+        <div id="lobby-body"></div>
+      </div>
+    </section>
+
+    <section id="game" class="screen hidden">
+      <header class="hud">
+        <button class="icon" id="leave" aria-label="Leave match">✕</button>
+        <div class="round-label">
+          <strong id="round-title"></strong>
+          <span id="round-sub"></span>
+        </div>
+        <button class="icon" id="game-rules" aria-label="How to play">?</button>
+        <button class="icon" id="game-settings" aria-label="Settings">⚙</button>
+      </header>
+      <div id="badges"></div>
+      <div class="human">
+        <button class="badge" id="human-badge"></button>
+        <div id="status"></div>
+        <div class="stock-label" id="stock-label"></div>
+      </div>
+      <div id="fx"></div>
+    </section>
+
+    <div id="sheet" class="modal hidden"></div>
+    <div id="summary" class="modal hidden"></div>
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
