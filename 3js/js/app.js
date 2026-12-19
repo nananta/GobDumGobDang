@@ -974,11 +974,21 @@ function openLobby(kind) {
   lobby = { kind, phase: "choose", status: kind === "online" ? "This browser table uses the same Wi-Fi as Play nearby." : "Play with people on the same Wi-Fi.", players: [], tables: [], poll: null };
   show("lobby");
   renderLobby();
+  net.tables().catch(() => {
+    if (!lobby) return;
+    lobby.phase = "offline";
+    lobby.status = "Wi-Fi tables need the game server running on this network. Solo play works on this page.";
+    renderLobby();
+  });
 }
 
 function renderLobby() {
   document.getElementById("lobby-status").textContent = lobby.status;
   const body = document.getElementById("lobby-body");
+  if (lobby.phase === "offline") {
+    body.innerHTML = "";
+    return;
+  }
   if (lobby.phase === "choose") {
     body.innerHTML = `
       <input class="name-field" id="lobby-name" maxlength="40" placeholder="Your name" value="${escapeHtml(settings.name)}">
@@ -1023,7 +1033,13 @@ function playerList() {
 async function hostTable() {
   settings.name = document.getElementById("lobby-name")?.value.slice(0, 40) || settings.name;
   saveSettings();
-  lobby.players = await net.host(displayName());
+  try {
+    lobby.players = await net.host(displayName());
+  } catch (error) {
+    lobby.status = error.message;
+    renderLobby();
+    return;
+  }
   lobby.phase = "hosting";
   lobby.status = "Others on this Wi-Fi can join your table.";
   wireNet();
@@ -1038,7 +1054,13 @@ async function browseTables() {
   let shown = "";
   const poll = async () => {
     if (!lobby || lobby.phase !== "browsing") return;
-    lobby.tables = await net.tables();
+    try {
+      lobby.tables = await net.tables();
+    } catch (error) {
+      lobby.status = error.message;
+      renderLobby();
+      return;
+    }
     lobby.status = lobby.tables.length ? "Tap a table to join it." : "Looking for a table…";
     const next = JSON.stringify(lobby.tables) + lobby.status;
     if (next !== shown) {
