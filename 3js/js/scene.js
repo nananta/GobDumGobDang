@@ -1,166 +1,78 @@
-import * as THREE from "../vendor/three.module.js";
-import { backTexture, faceTexture } from "./cards.js";
+import { cardBackSvg, cardFaceSvg } from "./cards.js";
 
-const CARD_W = 1.52;
-const CARD_H = 2.13;
-
-export function createTable(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 80);
-  camera.position.set(0, 9.4, 8.6);
-  camera.lookAt(0, 0, 0.4);
-
-  scene.add(new THREE.AmbientLight(0xfff6e0, 0.85));
-  const key = new THREE.DirectionalLight(0xfff1c8, 1.15);
-  key.position.set(-3, 8, 4);
-  scene.add(key);
-
-  const felt = new THREE.Mesh(
-    new THREE.PlaneGeometry(11.2, 8.4),
-    new THREE.MeshStandardMaterial({ color: 0x0b4441, roughness: 0.92 })
-  );
-  felt.rotation.x = -Math.PI / 2;
-  felt.position.y = -0.04;
-  scene.add(felt);
-
-  const rim = new THREE.Mesh(
-    new THREE.RingGeometry(5.5, 5.72, 64),
-    new THREE.MeshBasicMaterial({ color: 0xf0cb74, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
-  );
-  rim.rotation.x = -Math.PI / 2;
-  rim.scale.y = 0.74;
-  scene.add(rim);
-
-  const meshes = new Map();
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
+export function createTable(root) {
+  const nodes = new Map();
+  const placed = [];
   let deck = "red";
-  let running = false;
+  let fast = false;
 
   function ensure(id) {
-    if (meshes.has(id)) return meshes.get(id);
-    const geometry = new THREE.PlaneGeometry(CARD_W, CARD_H);
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.02, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.rotation.order = "YXZ";
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.userData = { id, faceUp: false, target: new THREE.Vector3(), spin: 0 };
-    scene.add(mesh);
-    meshes.set(id, mesh);
-    return mesh;
+    if (nodes.has(id)) return nodes.get(id);
+    const node = document.createElement("div");
+    node.className = "playing-card";
+    node.dataset.id = String(id);
+    root.appendChild(node);
+    nodes.set(id, node);
+    return node;
   }
 
-  function paint(mesh, card, faceUp, look) {
-    const source = faceUp ? faceTexture(card, look) : backTexture(deck);
-    const texture = new THREE.CanvasTexture(source);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 4;
-    mesh.material.map?.dispose();
-    mesh.material.map = texture;
-    mesh.material.needsUpdate = true;
-    mesh.userData.faceUp = faceUp;
-  }
-
-  function tick() {
-    let moving = false;
-    for (const mesh of meshes.values()) {
-      const target = mesh.userData.target;
-      mesh.position.lerp(target, 0.22);
-      const want = mesh.userData.faceUp ? 0 : Math.PI;
-      mesh.rotation.y += (want - mesh.rotation.y) * 0.22;
-      mesh.rotation.z += ((mesh.userData.spin || 0) - mesh.rotation.z) * 0.22;
-      mesh.rotation.x = -Math.PI / 2;
-      const wantScale = mesh.userData.scale || 1;
-      mesh.scale.x += (wantScale - mesh.scale.x) * 0.22;
-      mesh.scale.y = mesh.scale.x;
-      mesh.scale.z = mesh.scale.x;
-      if (mesh.position.distanceTo(target) > 0.01) moving = true;
-      if (Math.abs(want - mesh.rotation.y) > 0.02) moving = true;
-      if (Math.abs(wantScale - mesh.scale.x) > 0.01) moving = true;
+  function sync(cards, look) {
+    placed.length = 0;
+    root.classList.toggle("fast", fast);
+    for (const card of cards) {
+      const node = ensure(card.id);
+      const faceKey = `${card.faceUp}:${look.showsPoints}:${card.multiplier || 0}:${look.ruleMods}:${deck}`;
+      if (node.dataset.faceKey !== faceKey) {
+        node.innerHTML = card.faceUp
+          ? cardFaceSvg(card, { ...look, multiplier: card.multiplier })
+          : cardBackSvg(deck);
+        node.dataset.faceKey = faceKey;
+      }
+      const width = look.cardWidth;
+      const height = look.cardHeight;
+      node.style.width = `${width}px`;
+      node.style.height = `${height}px`;
+      node.style.left = `${card.x - width / 2}px`;
+      node.style.top = `${card.y - height / 2}px`;
+      node.style.zIndex = String(Math.round(card.z || 0));
+      node.style.transform = `rotate(${card.rotation || 0}deg) scale(${card.scale || 1})`;
+      node.classList.toggle("glow-target", card.glow === "target");
+      node.classList.toggle("glow-hint", card.glow === "hint");
+      node.classList.toggle("dim", !!card.dim);
+      node.classList.toggle("flat", card.shadow === false);
+      node.classList.toggle("dragging", !!card.dragging);
+      placed.push({ ...card, width, height });
     }
-    renderer.render(scene, camera);
-    if (moving) requestAnimationFrame(tick);
-    else running = false;
   }
 
-  function wake() {
-    if (running) return;
-    running = true;
-    requestAnimationFrame(tick);
-  }
-
-  function resize() {
-    const width = canvas.clientWidth || 1;
-    const height = canvas.clientHeight || 1;
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    if (camera.aspect < 0.85) camera.position.set(0, 13.1, 11.4);
-    else camera.position.set(0, 10.2, 9.2);
-    camera.lookAt(0, 0, 0.45);
-    camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+  function pick(clientX, clientY) {
+    const rect = root.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    let best = null;
+    for (const card of placed) {
+      const dx = x - card.x;
+      const dy = y - card.y;
+      const rad = (-(card.rotation || 0) * Math.PI) / 180;
+      const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+      const halfW = (card.width * (card.scale || 1)) / 2;
+      const halfH = (card.height * (card.scale || 1)) / 2;
+      if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH && (!best || (card.z || 0) >= (best.z || 0))) best = card;
+    }
+    return best?.id ?? null;
   }
 
   return {
-    resize,
+    resize() {},
     setDeck(next) {
       deck = next;
     },
-    setFelt(color) {
-      felt.material.color.set(color);
+    setFelt() {},
+    setFast(next) {
+      fast = !!next;
     },
-    sync(cards, look) {
-      for (const card of cards) {
-        const mesh = ensure(card.id);
-        const faceKey = `${card.faceUp}:${look.showsPoints}:${card.multiplier || 0}:${look.ruleMods}:${deck}`;
-        if (mesh.userData.faceKey !== faceKey) {
-          paint(mesh, card, card.faceUp, { ...look, multiplier: card.multiplier });
-          mesh.userData.faceKey = faceKey;
-        }
-        mesh.userData.target.set(card.x, card.y, card.z);
-        mesh.userData.spin = card.spin || 0;
-        mesh.userData.faceUp = card.faceUp;
-        mesh.userData.scale = card.scale || 1;
-        if (!mesh.userData.placed) {
-          mesh.position.copy(mesh.userData.target);
-          mesh.scale.setScalar(mesh.userData.scale);
-          mesh.userData.placed = true;
-        }
-        mesh.material.emissive = new THREE.Color(card.glow ? 0xf0cb74 : 0x000000);
-        mesh.material.emissiveIntensity = card.glow ? 0.28 : 0;
-        mesh.material.opacity = card.dim ? 0.55 : 1;
-        mesh.material.transparent = !!card.dim;
-        mesh.renderOrder = card.order || 0;
-      }
-      wake();
-    },
-    pick(clientX, clientY) {
-      const rect = canvas.getBoundingClientRect();
-      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects([...meshes.values()], false);
-      return hits[0]?.object.userData.id ?? null;
-    },
-    dispose() {
-      renderer.dispose();
-    },
+    sync,
+    pick,
   };
-}
-
-export function layoutSlots(count) {
-  const columns = count <= 4 ? 4 : count <= 8 ? 4 : 5;
-  const rows = Math.max(1, Math.ceil(count / columns));
-  const slots = [];
-  for (let index = 0; index < count; index++) {
-    const col = index % columns;
-    const row = Math.floor(index / columns);
-    slots.push({
-      x: (col - (columns - 1) / 2) * 1.72,
-      z: (row - (rows - 1) / 2) * 1.48 - 0.15,
-    });
-  }
-  return slots;
 }

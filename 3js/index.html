@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <canvas id="table" aria-hidden="true"></canvas>
+    <canvas id="pond" aria-hidden="true"></canvas>
 
     <section id="menu" class="screen">
       <div class="sheet">
@@ -57,22 +57,31 @@
     </section>
 
     <section id="game" class="screen hidden">
-      <header class="hud">
-        <button class="icon" id="leave" aria-label="Leave match">✕</button>
-        <div class="round-label">
-          <strong id="round-title"></strong>
-          <span id="round-sub"></span>
+      <div id="stage">
+        <div id="mat">
+          <div class="well" id="deck-well"></div>
+          <div class="well reveal" id="reveal-well"></div>
+          <div class="stock-label" id="stock-label"></div>
         </div>
-        <button class="icon" id="game-rules" aria-label="How to play">?</button>
-        <button class="icon" id="game-settings" aria-label="Settings">⚙</button>
-      </header>
-      <div id="badges"></div>
-      <div class="human">
-        <button class="badge" id="human-badge"></button>
-        <div id="status"></div>
-        <div class="stock-label" id="stock-label"></div>
+        <header class="hud">
+          <button class="icon" id="leave" aria-label="Leave match">✕</button>
+          <div class="round-label">
+            <strong id="round-title"></strong>
+            <span id="round-sub"></span>
+          </div>
+          <button class="icon" id="game-rules" aria-label="How to play">?</button>
+          <button class="icon" id="game-settings" aria-label="Settings">⚙</button>
+        </header>
+        <div id="badges"></div>
+        <div class="human">
+          <button class="badge" id="human-badge"></button>
+          <div id="status"></div>
+          <div class="pile-space" id="pile-space"></div>
+        </div>
+        <div id="cards"></div>
+        <div id="hand-marks"></div>
+        <div id="fx"></div>
       </div>
-      <div id="fx"></div>
     </section>
 
     <div id="sheet" class="modal hidden"></div>

@@ -17,7 +17,9 @@ import {
 } from "./engine.js";
 import { chooseFlipTarget, chooseMove } from "./ai.js";
 import { DECKS, backTexture, clearTextureCache, faceTexture, frogDataUrl } from "./cards.js";
-import { createTable, layoutSlots } from "./scene.js";
+import { createTable } from "./scene.js";
+import { tableMetrics } from "./layout.js";
+import { createPond } from "./pond.js";
 import { createNet, randomSeed } from "./net.js";
 import { Sound, setSound } from "./sound.js";
 
@@ -28,17 +30,20 @@ const DIFFICULTY = {
   hard: { title: "Frog King", thai: "พญากบ", blurb: "Counts every card and plays out hundreds of possible deals before each move." },
 };
 const TABLES = {
-  pond: { title: "Pond", color: 0x0b4441 },
-  emerald: { title: "Emerald", color: 0x0f5c34 },
-  navy: { title: "Navy", color: 0x1a3c70 },
-  lotus: { title: "Lotus", color: 0x6c2844 },
-  black: { title: "Black", color: 0x1c212a },
+  pond: { title: "Pond", color: 0x0b4441, shades: ["rgba(21,122,102,0.5)", "rgba(11,68,65,0.55)", "rgba(6,39,43,0.7)"] },
+  emerald: { title: "Emerald", color: 0x0f5c34, shades: ["#1E8C4E", "#0F5C34", "#082E1C"] },
+  navy: { title: "Navy", color: 0x1a3c70, shades: ["#2C5A9A", "#1A3C70", "#0C2044"] },
+  lotus: { title: "Lotus", color: 0x6c2844, shades: ["#A84868", "#6C2844", "#381424"] },
+  black: { title: "Black", color: 0x1c212a, shades: ["#3A414E", "#1C212A", "#0E1116"] },
 };
 const AI_NAMES = ["Dum", "Dang", "Thong"];
 
-const canvas = document.getElementById("table");
-const table = createTable(canvas);
+const stage = document.getElementById("stage");
+const cardsRoot = document.getElementById("cards");
+const table = createTable(cardsRoot);
+const pond = createPond(document.getElementById("pond"));
 const net = createNet();
+let metrics = null;
 
 const settings = loadSettings();
 const setup = loadSetup();
@@ -138,8 +143,8 @@ function show(id) {
   for (const name of ["menu", "lobby", "game"]) {
     document.getElementById(name).classList.toggle("hidden", name !== id);
   }
-  canvas.style.visibility = id === "game" ? "visible" : "hidden";
   document.body.classList.toggle("playing", id === "game");
+  pond.setScene(id === "game" ? "table" : "menu");
   screen = id;
 }
 
@@ -302,75 +307,115 @@ function statusOf() {
 }
 
 function badgeHtml(seat) {
-  const active = match.stage === "playing" && match.round.current === seat.id;
   const total = match.carried[seat.id] + match.shown[seat.id];
-  return `<img alt="" src="${frogDataUrl(seat.frog)}">
+  const thinking = match.thinking === seat.id ? `<span class="think" aria-label="thinking"><i></i><i></i><i></i></span>` : "";
+  return `<span class="portrait"><img alt="" src="${frogDataUrl(seat.frog)}"></span>
     <div>
-      <div class="name">${escapeHtml(seat.name)}${match.thinking === seat.id ? " …" : ""}</div>
+      <div class="name">${escapeHtml(seat.name)}${thinking}</div>
       <div class="pts">${match.shown[seat.id]}</div>
       ${match.roundNumber > 1 ? `<div class="tot">${total} total</div>` : ""}
     </div>`;
 }
 
+function currentMetrics() {
+  const width = stage.clientWidth || window.innerWidth;
+  const height = stage.clientHeight || window.innerHeight;
+  metrics = tableMetrics({
+    width,
+    height,
+    seatCount: match?.seats.length || 2,
+    slotCount: Math.max(match?.slots.length || 0, 4),
+    cardScale: cardScale(),
+    humanSeat: match?.localSeat || 0,
+  });
+  return metrics;
+}
+
+function placeBox(node, rect) {
+  node.style.left = `${rect.x}px`;
+  node.style.top = `${rect.y}px`;
+  node.style.width = `${rect.width}px`;
+  node.style.height = `${rect.height}px`;
+}
+
 function paintHud() {
   if (!match) return;
+  const layout = currentMetrics();
   document.getElementById("round-title").textContent =
     match.config.rounds > 1 ? `ROUND ${match.roundNumber} OF ${match.config.rounds}` : "SINGLE ROUND";
   document.getElementById("round-sub").textContent = match.multi
     ? "Wi-Fi"
     : `${DIFFICULTY[match.config.difficulty].title} · ${DIFFICULTY[match.config.difficulty].thai}`;
+  const hud = document.querySelector("#game .hud");
+  placeBox(hud, layout.header);
   const badges = document.getElementById("badges");
   badges.innerHTML = match.seats
     .filter((seat) => !seat.local)
     .map((seat) => {
-      const rel = (seat.id - match.localSeat + match.seats.length) % match.seats.length;
-      const pos =
-        match.seats.length === 2
-          ? "left:50%;top:8px;transform:translateX(-50%)"
-          : rel === 1
-            ? "left:8px;top:18%"
-            : rel === match.seats.length - 1
-              ? "right:8px;top:18%"
-              : "left:50%;top:8px;transform:translateX(-50%)";
+      const center = layout.opponentBadgeCenter(seat.id);
       const active = match.stage === "playing" && match.round.current === seat.id;
-      return `<button class="badge ${active ? "active" : ""}" data-seat="${seat.id}" style="${pos}">${badgeHtml(seat)}</button>`;
+      return `<button class="badge ${active ? "active" : ""}" data-seat="${seat.id}" style="left:${center.x}px;top:${center.y}px">${badgeHtml(seat)}</button>`;
     })
     .join("");
+  badges.querySelectorAll(".portrait").forEach((node) => {
+    node.style.width = `${layout.avatar}px`;
+    node.style.height = `${layout.avatar}px`;
+  });
   const human = match.seats[match.localSeat];
   const humanBadge = document.getElementById("human-badge");
   humanBadge.className = `badge ${match.stage === "playing" && match.round.current === human.id ? "active" : ""}`;
   humanBadge.innerHTML = badgeHtml(human);
+  humanBadge.querySelector(".portrait").style.width = `${layout.avatar}px`;
+  humanBadge.querySelector(".portrait").style.height = `${layout.avatar}px`;
+  placeBox(document.querySelector(".human"), layout.humanBar);
+  document.getElementById("pile-space").style.width = `${layout.pileWidth + 14}px`;
   const status = statusOf();
   document.getElementById("status").innerHTML = status.action
     ? `<button class="gold compact" id="status-action">${escapeHtml(status.text)}</button>`
     : `<div class="pill ${status.turn ? "turn" : ""}">${escapeHtml(status.text)}</div>`;
-  document.getElementById("stock-label").textContent = match.round.stock.length ? `${match.round.stock.length} left` : "Empty";
+  const mat = document.getElementById("mat");
+  placeBox(mat, layout.mat);
+  const felt = TABLES[settings.table].shades;
+  mat.style.background = `radial-gradient(circle at center, ${felt[0]}, ${felt[1]} 55%, ${felt[2]})`;
+  const well = (id, point, opacity) => {
+    const node = document.getElementById(id);
+    node.style.width = `${layout.standardCard.width}px`;
+    node.style.height = `${layout.standardCard.height}px`;
+    node.style.left = `${point.x - layout.mat.x - layout.standardCard.width / 2}px`;
+    node.style.top = `${point.y - layout.mat.y - layout.standardCard.height / 2}px`;
+    node.style.borderRadius = `${layout.standardCard.width * 0.1}px`;
+    node.style.opacity = opacity;
+  };
+  well("deck-well", layout.deck, "1");
+  well("reveal-well", layout.reveal, "0.6");
+  const stock = document.getElementById("stock-label");
+  stock.textContent = match.round.stock.length ? `${match.round.stock.length} left` : "Empty";
+  stock.style.left = `${layout.stockLabelCenter.x - layout.mat.x}px`;
+  stock.style.top = `${layout.stockLabelCenter.y - layout.mat.y}px`;
   document.getElementById("status-action")?.addEventListener("click", () => playSelected());
-}
-
-function anchor(seat) {
-  const rel = (seat - match.localSeat + match.seats.length) % match.seats.length;
-  if (rel === 0) return { x: 0, z: 3.28 };
-  if (match.seats.length === 2) return { x: 0, z: -3.35 };
-  if (match.seats.length === 3) return rel === 1 ? { x: -3.15, z: -2.85 } : { x: 3.15, z: -2.85 };
-  if (rel === 1) return { x: -4.1, z: 0.1 };
-  if (rel === 2) return { x: 0, z: -3.35 };
-  return { x: 4.1, z: 0.1 };
 }
 
 function paint() {
   if (!match) return;
   paintHud();
-  const look = { showsPoints: settings.showsPoints, ruleMods: match.round.ruleMods };
+  const layout = metrics;
+  const look = {
+    showsPoints: settings.showsPoints,
+    ruleMods: match.round.ruleMods,
+    cardWidth: layout.card.width,
+    cardHeight: layout.card.height,
+  };
   const targets = targetIds();
   const hints = hintIds();
-  const scale = cardScale();
-  const layoutScale = scale * (match.slots.length > 8 ? 0.7 : match.slots.length > 5 ? 0.84 : 1);
-  const slots = layoutSlots(Math.max(match.slots.length, 4));
   const cards = FULL_DECK.map((card) => {
     const zone = match.zones[card.id];
-    const placed = placeCard(card, zone, slots, zone.kind === "layout" || zone.kind === "striking" ? layoutScale : scale);
-    const glow = (zone.kind === "layout" && targets.has(card.id)) || (zone.kind === "hand" && zone.seat === match.localSeat && hints.has(card.id) && match.selected?.id !== card.id);
+    const placed = placeCard(card, zone, layout, hints);
+    const glow =
+      zone.kind === "layout" && targets.has(card.id)
+        ? "target"
+        : zone.kind === "hand" && zone.seat === match.localSeat && hints.has(card.id) && match.selected?.id !== card.id
+          ? "hint"
+          : "";
     const dim = zone.kind === "layout" && targets.size > 0 && !targets.has(card.id);
     return {
       id: card.id,
@@ -379,59 +424,51 @@ function paint() {
       ...placed,
       glow,
       dim,
+      shadow: !(zone.kind === "stock" && zone.depth > 0),
       multiplier: match.round.multipliers[card.id],
     };
   });
   table.setDeck(settings.deck);
-  table.setFelt(TABLES[settings.table].color);
+  table.setFast(settings.fast);
   table.sync(cards, look);
+  paintHandMarks(layout, hints);
 }
 
-function placeCard(card, zone, slots, scale) {
+function paintHandMarks(layout, hints) {
+  const marks = document.getElementById("hand-marks");
+  marks.innerHTML = FULL_DECK.map((card) => {
+    const factor = match.round.multipliers[card.id];
+    const zone = match.zones[card.id];
+    if (!factor || zone?.kind !== "hand" || zone.seat !== match.localSeat || zone.index >= zone.count - 1) return "";
+    const placed = placeCard(card, zone, layout, hints);
+    const label = layout.card.width * 0.55;
+    const left = placed.x - (layout.card.width * placed.scale) / 2 + label * 0.34;
+    const top = placed.y - (layout.card.height * placed.scale) / 2 - label * 0.36;
+    return `<div class="hand-mark ${factor >= 3 ? "hot" : ""}" style="left:${left}px;top:${top}px">${factor}×</div>`;
+  }).join("");
+}
+
+function placeCard(card, zone, layout, hints) {
+  const placed = layout.placement(card, zone);
+  const localHand = zone?.kind === "hand" && zone.seat === match.localSeat;
   if (drag && drag.id === card.id) {
-    return { x: drag.x, y: 0.35, z: drag.z, faceUp: true, scale: scale * 1.08, order: 40, spin: 0 };
-  }
-  if (zone.kind === "stock") {
-    return { x: -4.55, y: 0.02 + zone.depth * 0.008, z: -1.35, faceUp: false, scale: 0.86, order: zone.depth, spin: 0 };
-  }
-  if (zone.kind === "reveal") {
-    return { x: -4.55, y: 0.12, z: 0.15, faceUp: true, scale: scale * 0.9, order: 30, spin: 0 };
-  }
-  if (zone.kind === "layout") {
-    const slot = slots[zone.slot] || { x: 0, z: 0 };
-    return { x: slot.x, y: 0.06, z: slot.z, faceUp: true, scale, order: 10 + zone.slot, spin: 0 };
-  }
-  if (zone.kind === "striking") {
-    const slot = slots[zone.slot] || { x: 0, z: 0 };
-    return { x: slot.x, y: 0.22, z: slot.z, faceUp: true, scale, order: 35, spin: 0 };
-  }
-  if (zone.kind === "pile") {
-    const home = anchor(zone.seat);
     return {
-      x: home.x + (zone.seat === match.localSeat ? 3.15 : 0),
-      y: 0.03 + zone.index * 0.01,
-      z: home.z + (zone.seat === match.localSeat ? -0.15 : 0.85),
-      faceUp: true,
-      scale: 0.72,
-      order: zone.index,
-      spin: 0,
+      ...placed,
+      x: placed.x + drag.dx,
+      y: placed.y + drag.dy,
+      rotation: 0,
+      scale: 1.1,
+      z: 1500,
+      dragging: true,
     };
   }
-  const home = anchor(zone.seat);
-  const local = zone.seat === match.localSeat;
-  const spread = Math.min(local ? 0.58 : 0.26, (local ? 5.6 : 2.4) / Math.max(zone.count, 1));
-  const x = home.x + (zone.index - (zone.count - 1) / 2) * spread;
-  const selected = local && match.selected?.id === card.id;
-  const lifted = local && settings.hints && hintIds().has(card.id);
-  return {
-    x,
-    y: 0.05 + zone.index * 0.012 + (selected ? 0.18 : lifted ? 0.08 : 0),
-    z: home.z + (selected ? -0.18 : 0),
-    faceUp: local,
-    scale: local ? scale : 0.62,
-    order: 20 + zone.index,
-    spin: (zone.index - (zone.count - 1) / 2) * (local ? 0.05 : 0.03),
-  };
+  if (localHand && match.selected?.id === card.id) {
+    return { ...placed, y: placed.y - layout.card.height * 0.3, scale: 1.06 };
+  }
+  if (localHand && hints.has(card.id)) {
+    return { ...placed, y: placed.y - 10 };
+  }
+  return placed;
 }
 
 function targetIds() {
@@ -685,13 +722,13 @@ async function collect(token, cards, seat, slot, points, multiplier) {
 }
 
 function showFx(slot, text, big) {
-  const slots = layoutSlots(Math.max(match.slots.length, 4));
-  const spot = slots[slot] || { x: 0, z: 0 };
+  const layout = metrics || currentMetrics();
+  const spot = layout.slotCenter(slot);
   const node = document.createElement("div");
   node.className = `pop ${big ? "big" : ""}`;
   node.textContent = text;
-  node.style.left = `${50 + spot.x * 7}%`;
-  node.style.top = `${42 + spot.z * 6}%`;
+  node.style.left = `${spot.x}px`;
+  node.style.top = `${spot.y}px`;
   document.getElementById("fx").appendChild(node);
   setTimeout(() => node.remove(), 1300);
 }
@@ -1158,6 +1195,7 @@ async function closeLobby() {
 
 function onPointer(event) {
   if (!match || screen !== "game") return;
+  if (event.target.closest("button")) return;
   const id = table.pick(event.clientX, event.clientY);
   if (id == null) {
     if (match.selected) {
@@ -1173,33 +1211,27 @@ function onPointer(event) {
   else if (zone.kind === "pile") openSheet(capturedHtml(zone.seat));
 }
 
-function dragScale() {
-  return Math.max(48, canvas.clientWidth / 6);
-}
-
-canvas.addEventListener("pointerdown", (event) => {
+stage.addEventListener("pointerdown", (event) => {
   if (!match || match.prompt !== "play") return;
+  if (event.target.closest("button")) return;
   const id = table.pick(event.clientX, event.clientY);
   const zone = id == null ? null : match.zones[id];
   if (zone?.kind === "hand" && zone.seat === match.localSeat && canPlay(cardFromId(id))) {
     event.preventDefault();
-    drag = { id, pointerId: event.pointerId, x: 0, z: 3.2, startX: event.clientX, startY: event.clientY, moved: false };
-    canvas.setPointerCapture(event.pointerId);
+    drag = { id, pointerId: event.pointerId, dx: 0, dy: 0, startX: event.clientX, startY: event.clientY, moved: false };
+    stage.setPointerCapture(event.pointerId);
   }
 });
 
-canvas.addEventListener("pointermove", (event) => {
+stage.addEventListener("pointermove", (event) => {
   if (!drag || event.pointerId !== drag.pointerId) return;
   event.preventDefault();
-  const dx = event.clientX - drag.startX;
-  const dy = event.clientY - drag.startY;
-  if (Math.hypot(dx, dy) > 8) {
+  drag.dx = event.clientX - drag.startX;
+  drag.dy = event.clientY - drag.startY;
+  if (Math.hypot(drag.dx, drag.dy) > 8) {
     drag.moved = true;
     match.selected = cardFromId(drag.id);
   }
-  const scale = dragScale();
-  drag.x = dx / scale;
-  drag.z = 3.2 + dy / scale;
   if (drag.moved) paint();
 });
 
@@ -1218,21 +1250,31 @@ function finishDrag(event) {
     tapHand(cardFromId(held.id));
     return;
   }
-  const over = table.pick(event.clientX, event.clientY);
   const card = cardFromId(held.id);
-  if (over != null && match.zones[over]?.kind === "layout") {
-    const target = cardFromId(over);
-    if (captureOptions(match.round, card).some((item) => item.id === target.id)) {
-      playCapture(card, target);
-      return;
-    }
+  const layout = metrics || currentMetrics();
+  const stageRect = stage.getBoundingClientRect();
+  const dropY = event.clientY - stageRect.top;
+  if (dropY >= layout.humanBar.y) {
+    paint();
+    return;
   }
-  if (event.clientY < canvas.clientHeight * 0.72) playIfUnambiguous(card);
-  else paint();
+  const reach = layout.card.height * 0.75;
+  const nearest = captureOptions(match.round, card)
+    .map((option) => {
+      const slot = match.slots.findIndex((item) => item && item.id === option.id);
+      if (slot < 0) return null;
+      const center = layout.slotCenter(slot);
+      const distance = Math.hypot(center.x - (event.clientX - stageRect.left), center.y - dropY);
+      return { card: option, distance };
+    })
+    .filter((item) => item && item.distance < reach)
+    .sort((a, b) => a.distance - b.distance)[0];
+  if (nearest) playCapture(card, nearest.card);
+  else playIfUnambiguous(card);
 }
 
-canvas.addEventListener("pointerup", finishDrag);
-canvas.addEventListener("pointercancel", finishDrag);
+stage.addEventListener("pointerup", finishDrag);
+stage.addEventListener("pointercancel", finishDrag);
 
 document.getElementById("deal").onclick = startSolo;
 document.getElementById("nearby").onclick = () => openLobby("nearby");
@@ -1273,8 +1315,11 @@ document.getElementById("sheet").addEventListener("click", (event) => {
   if (event.target.id === "sheet") closeSheet();
 });
 
-window.addEventListener("resize", () => table.resize());
+window.addEventListener("resize", () => {
+  pond.resize();
+  if (match) paint();
+});
 saveSettings();
-table.resize();
+pond.resize();
 show("menu");
 renderMenu();

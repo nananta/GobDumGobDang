@@ -1,6 +1,4 @@
-import { SUIT_SYMBOL, isBlack, pointsOf, rankLabel } from "./engine.js";
-
-const cache = new Map();
+import { isBlack, pointsOf, rankLabel } from "./engine.js";
 
 export const DECKS = {
   red: { title: "Red", light: "#A52232", dark: "#5B0D1A" },
@@ -10,224 +8,240 @@ export const DECKS = {
   gold: { title: "Gold", light: "#E2B34A", dark: "#6E4C14" },
 };
 
-function canvas() {
-  const node = document.createElement("canvas");
-  node.width = 256;
-  node.height = 358;
-  return node;
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function drawFrog(ctx, cx, cy, size, skin, shade, belly, line) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(size / 100, size / 100);
-  ctx.fillStyle = shade;
-  ctx.beginPath();
-  ctx.ellipse(-29, 37, 16, 7, 0, 0, Math.PI * 2);
-  ctx.ellipse(29, 37, 16, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const body = ctx.createLinearGradient(0, -36, 0, 46);
-  body.addColorStop(0, skin);
-  body.addColorStop(1, shade);
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.ellipse(0, 13, 43, 29, 0, 0, Math.PI * 2);
-  ctx.ellipse(-20, -17, 17.5, 17.5, 0, 0, Math.PI * 2);
-  ctx.ellipse(20, -17, 17.5, 17.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = belly;
-  ctx.beginPath();
-  ctx.ellipse(0, 28, 25, 13.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  for (const x of [-20, 20]) {
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(x, -18, 12.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#14161A";
-    ctx.beginPath();
-    ctx.arc(x + (x < 0 ? 2 : -2), -17, 6.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(x + (x < 0 ? 4.5 : 0.5), -20, 2.1, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.strokeStyle = line;
-  ctx.lineWidth = 2.8;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(-16, 11);
-  ctx.quadraticCurveTo(0, 24, 16, 11);
-  ctx.stroke();
-  ctx.restore();
-}
-
 const FROGS = {
-  jade: ["#62D083", "#278A50", "#DDF7CC", "#10381F"],
-  black: ["#505969", "#1A1E26", "#7A8496", "#DCE2EC"],
-  red: ["#F4686D", "#B92535", "#FFDCCF", "#560C15"],
-  gold: ["#F9DB85", "#C68F27", "#FFF5D6", "#553808"],
+  jade: { skin: "#62D083", shade: "#278A50", belly: "#DDF7CC", line: "#10381F" },
+  black: { skin: "#505969", shade: "#1A1E26", belly: "#7A8496", line: "#DCE2EC" },
+  red: { skin: "#F4686D", shade: "#B92535", belly: "#FFDCCF", line: "#560C15" },
+  gold: { skin: "#F9DB85", shade: "#C68F27", belly: "#FFF5D6", line: "#553808" },
 };
 
-export function frogDataUrl(style, size = 128) {
-  const node = document.createElement("canvas");
-  node.width = size;
-  node.height = size;
-  const ctx = node.getContext("2d");
-  drawFrog(ctx, size / 2, size / 2 + 4, size * 0.92, ...FROGS[style]);
-  return node.toDataURL();
+const cache = new Map();
+let serial = 0;
+
+function uid(prefix) {
+  serial += 1;
+  return `${prefix}${serial}`;
 }
 
-function pip(ctx, x, y, suit, color, flip) {
-  ctx.save();
-  ctx.translate(x, y);
-  if (flip) ctx.rotate(Math.PI);
-  ctx.fillStyle = color;
-  ctx.font = "58px Georgia, serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(SUIT_SYMBOL[suit], 0, 2);
-  ctx.restore();
+function suitMarkup(suit, fill) {
+  if (suit === "hearts") {
+    return `<path fill="${fill}" d="M0.5 0.96 C0.22 0.76 0.03 0.58 0.03 0.36 C0.03 0.05 0.42 0.01 0.5 0.25 C0.58 0.01 0.97 0.05 0.97 0.36 C0.97 0.58 0.78 0.76 0.5 0.96 Z"/>`;
+  }
+  if (suit === "diamonds") {
+    return `<path fill="${fill}" d="M0.5 0.02 Q0.66 0.31 0.9 0.5 Q0.66 0.69 0.5 0.98 Q0.34 0.69 0.1 0.5 Q0.34 0.31 0.5 0.02 Z"/>`;
+  }
+  const stem = `<path fill="${fill}" d="M0.5 0.52 C0.49 0.80 0.42 0.93 0.29 0.98 L0.71 0.98 C0.58 0.93 0.51 0.80 0.5 0.52 Z"/>`;
+  if (suit === "spades") {
+    return `<path fill="${fill}" d="M0.5 0.02 C0.38 0.20 0.04 0.36 0.04 0.56 C0.04 0.85 0.41 0.85 0.5 0.66 C0.59 0.85 0.96 0.85 0.96 0.56 C0.96 0.36 0.62 0.20 0.5 0.02 Z"/>${stem}`;
+  }
+  return `<circle fill="${fill}" cx="0.5" cy="0.26" r="0.235"/><circle fill="${fill}" cx="0.25" cy="0.6" r="0.235"/><circle fill="${fill}" cx="0.75" cy="0.6" r="0.235"/><circle fill="${fill}" cx="0.5" cy="0.5" r="0.235"/>${stem}`;
 }
 
-const PIPS = {
-  2: [[0.5, 0.22], [0.5, 0.78]],
-  3: [[0.5, 0.22], [0.5, 0.5], [0.5, 0.78]],
-  4: [[0.34, 0.24], [0.66, 0.24], [0.34, 0.76], [0.66, 0.76]],
-  5: [[0.34, 0.24], [0.66, 0.24], [0.5, 0.5], [0.34, 0.76], [0.66, 0.76]],
-  6: [[0.34, 0.24], [0.66, 0.24], [0.34, 0.5], [0.66, 0.5], [0.34, 0.76], [0.66, 0.76]],
-  7: [[0.34, 0.22], [0.66, 0.22], [0.5, 0.36], [0.34, 0.5], [0.66, 0.5], [0.34, 0.78], [0.66, 0.78]],
-  8: [[0.34, 0.2], [0.66, 0.2], [0.5, 0.35], [0.34, 0.5], [0.66, 0.5], [0.5, 0.65], [0.34, 0.8], [0.66, 0.8]],
-  9: [[0.34, 0.2], [0.66, 0.2], [0.34, 0.4], [0.66, 0.4], [0.5, 0.5], [0.34, 0.6], [0.66, 0.6], [0.34, 0.8], [0.66, 0.8]],
-  10: [[0.34, 0.18], [0.66, 0.18], [0.5, 0.32], [0.34, 0.42], [0.66, 0.42], [0.34, 0.58], [0.66, 0.58], [0.5, 0.68], [0.34, 0.82], [0.66, 0.82]],
-};
+function suitAt(suit, x, y, size, fill, rotate = 0) {
+  return `<g transform="translate(${x} ${y}) rotate(${rotate}) translate(${-size / 2} ${-size / 2}) scale(${size})">${suitMarkup(suit, fill)}</g>`;
+}
 
-export function faceTexture(card, { showsPoints, multiplier, ruleMods }) {
-  const key = `f:${card.id}:${showsPoints}:${multiplier || 0}:${ruleMods}`;
-  if (cache.has(key)) return cache.get(key);
-  const node = canvas();
-  const ctx = node.getContext("2d");
+function frogMarkup(style, hat) {
+  const frog = FROGS[style] || FROGS.jade;
+  const id = uid("fg");
+  let hatMarkup = "";
+  if (hat === "crown") {
+    hatMarkup = `<polygon points="35,23 32,4 42,13 50,0 58,13 68,4 65,23" fill="url(#${id}g)"/><circle cx="50" cy="16" r="2.5" fill="#C9242E"/>`;
+  } else if (hat === "tiara") {
+    hatMarkup = `<polygon points="37,23 39,13 45,17 50,6 55,17 61,13 63,23" fill="url(#${id}g)"/><circle cx="50" cy="6" r="3" fill="#D9608C"/>`;
+  } else if (hat === "leaf") {
+    hatMarkup = `<path d="M33 20 Q48 -2 69 13 Q54 24 33 20 Z" fill="#2F9E63"/><path d="M36 19 Q50 11 66 14" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="1"/>`;
+  }
+  return `
+    <defs>
+      <linearGradient id="${id}" x1="50" y1="14" x2="50" y2="96" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="${frog.skin}"/>
+        <stop offset="1" stop-color="${frog.shade}"/>
+      </linearGradient>
+      <linearGradient id="${id}g" x1="50" y1="0" x2="50" y2="24" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#FFE9A8"/>
+        <stop offset="1" stop-color="#B98A2F"/>
+      </linearGradient>
+    </defs>
+    <ellipse cx="21" cy="87" rx="16" ry="7" fill="${frog.shade}"/>
+    <ellipse cx="79" cy="87" rx="16" ry="7" fill="${frog.shade}"/>
+    <ellipse cx="50" cy="63" rx="43" ry="29" fill="url(#${id})"/>
+    <circle cx="30" cy="33" r="17.5" fill="url(#${id})"/>
+    <circle cx="70" cy="33" r="17.5" fill="url(#${id})"/>
+    <ellipse cx="50" cy="78" rx="25" ry="13.5" fill="${frog.belly}" opacity="0.92"/>
+    <circle cx="30" cy="32" r="12.5" fill="#fff"/>
+    <circle cx="70" cy="32" r="12.5" fill="#fff"/>
+    <circle cx="32" cy="33" r="6.75" fill="#14161A"/>
+    <circle cx="68" cy="33" r="6.75" fill="#14161A"/>
+    <circle cx="34.6" cy="30" r="2.1" fill="#fff"/>
+    <circle cx="70.6" cy="30" r="2.1" fill="#fff"/>
+    <ellipse cx="19" cy="61" rx="6" ry="3.5" fill="#FF9BAA" opacity="0.55"/>
+    <ellipse cx="81" cy="61" rx="6" ry="3.5" fill="#FF9BAA" opacity="0.55"/>
+    <circle cx="46" cy="52" r="1.3" fill="${frog.line}" opacity="0.75"/>
+    <circle cx="54" cy="52" r="1.3" fill="${frog.line}" opacity="0.75"/>
+    <path d="M34 61 Q50 74 66 61" fill="none" stroke="${frog.line}" stroke-width="2.8" stroke-linecap="round"/>
+    ${hatMarkup}
+  `;
+}
+
+function pipPositions(rank) {
+  const left = 0.36;
+  const middle = 0.5;
+  const right = 0.64;
+  const top = 0.2;
+  const bottom = 0.8;
+  const corners = [
+    [left, top],
+    [right, top],
+    [left, bottom],
+    [right, bottom],
+  ];
+  const sides = [
+    [left, 0.5],
+    [right, 0.5],
+  ];
+  const columns = [0.2, 0.4, 0.6, 0.8].flatMap((y) => [
+    [left, y],
+    [right, y],
+  ]);
+  if (rank === 2) return [[middle, top], [middle, bottom]];
+  if (rank === 3) return [[middle, top], [middle, 0.5], [middle, bottom]];
+  if (rank === 4) return corners;
+  if (rank === 5) return [...corners, [middle, 0.5]];
+  if (rank === 6) return [...corners, ...sides];
+  if (rank === 7) return [...corners, ...sides, [middle, 0.35]];
+  if (rank === 8) return [...corners, ...sides, [middle, 0.35], [middle, 0.65]];
+  if (rank === 9) return [...columns, [middle, 0.5]];
+  if (rank === 10) return [...columns, [middle, 0.3], [middle, 0.7]];
+  return [];
+}
+
+function indexMarkup(card, ink) {
+  const rank = rankLabel(card.rank);
+  const tracking = card.rank === 10 ? -1.1 : 0;
+  return `
+    <g fill="${ink}" font-family="Georgia, 'Times New Roman', serif" font-weight="700" text-anchor="middle">
+      <text x="15" y="22" font-size="18" letter-spacing="${tracking}">${rank}</text>
+      ${suitAt(card.suit, 15, 32, 11, ink)}
+    </g>
+  `;
+}
+
+export function cardFaceSvg(card, { showsPoints = true, multiplier = 0, ruleMods = true } = {}) {
   const ink = isBlack(card.suit) ? "#1A1D23" : "#C9242E";
-  roundRect(ctx, 4, 4, 248, 350, 22);
-  const fill = ctx.createLinearGradient(0, 0, 256, 358);
-  fill.addColorStop(0, "#FFFCF3");
-  fill.addColorStop(1, "#F3E9D2");
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,0.2)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  const rankSize = card.rank === 10 ? 54 : 68;
-  ctx.fillStyle = ink;
-  ctx.font = `700 ${rankSize}px Georgia, serif`;
-  ctx.textAlign = "center";
-  ctx.fillText(rankLabel(card.rank), 44, 64);
-  ctx.font = "42px Georgia, serif";
-  ctx.fillText(SUIT_SYMBOL[card.suit], 44, 106);
-  ctx.save();
-  ctx.translate(212, 294);
-  ctx.rotate(Math.PI);
-  ctx.font = `700 ${rankSize}px Georgia, serif`;
-  ctx.fillText(rankLabel(card.rank), 0, 0);
-  ctx.font = "42px Georgia, serif";
-  ctx.fillText(SUIT_SYMBOL[card.suit], 0, 42);
-  ctx.restore();
-
-  if (card.rank === 1) {
-    ctx.fillStyle = card.suit === "spades" ? "#F0CB74" : ink;
-    ctx.font = "128px Georgia, serif";
-    ctx.fillText(SUIT_SYMBOL[card.suit], 128, 210);
-  } else if (card.rank >= 11) {
-    const style = isBlack(card.suit) ? "black" : "red";
-    drawFrog(ctx, 128, 196, 118, ...FROGS[style]);
-    ctx.fillStyle = "#F0CB74";
-    ctx.font = "700 28px Georgia, serif";
-    ctx.fillText(card.rank === 13 ? "♛" : card.rank === 12 ? "♕" : "❦", 128, 128);
-  } else {
-    for (const [x, y] of PIPS[card.rank]) {
-      const pipY = 0.30 + ((y - 0.18) / 0.64) * 0.40;
-      pip(ctx, x * 256, pipY * 358, card.suit, ink, y > 0.5);
-    }
-  }
-
   const points = pointsOf(card, ruleMods);
-  if (showsPoints && points > 0) {
-    ctx.beginPath();
-    ctx.arc(40, 318, 26, 0, Math.PI * 2);
-    ctx.fillStyle = "#F0CB74";
-    ctx.fill();
-    ctx.strokeStyle = "#FFFCF3";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = "#4A3204";
-    ctx.font = "800 24px ui-rounded, sans-serif";
-    ctx.fillText(String(points), 40, 326);
+  const gold = uid("gd");
+  let center = "";
+  if (card.rank === 1) {
+    const aceSpades = card.suit === "spades";
+    const side = aceSpades ? 56 : 44;
+    const fill = aceSpades ? `url(#${gold})` : ink;
+    center = `<g transform="translate(${50 - side / 2} ${70 - side / 2}) scale(${side})">${suitMarkup(card.suit, fill)}</g>`;
+    if (aceSpades) {
+      center += `<g transform="translate(${50 - side / 2} ${70 - side / 2}) scale(${side})" fill="none" stroke="#1A1D23" stroke-width="0.025">${suitMarkup(card.suit, "none")}</g>`;
+    }
+  } else if (card.rank >= 11) {
+    const hat = card.rank === 13 ? "crown" : card.rank === 12 ? "tiara" : "leaf";
+    center = `
+      <rect x="22" y="31" width="56" height="78" rx="6" fill="${ink}" opacity="0.07"/>
+      <rect x="22" y="31" width="56" height="78" rx="6" fill="none" stroke="${ink}" stroke-opacity="0.45" stroke-width="1.1"/>
+      <g transform="translate(25 45) scale(0.5)">${frogMarkup(isBlack(card.suit) ? "black" : "red", hat)}</g>
+    `;
+  } else {
+    center = pipPositions(card.rank)
+      .map(([x, y]) => suitAt(card.suit, x * 100, y * 140, 19, ink, y > 0.5 ? 180 : 0))
+      .join("");
   }
 
-  if (multiplier) {
-    ctx.fillStyle = multiplier >= 3 ? "#F4A6C0" : "#F0CB74";
-    roundRect(ctx, 78, 150, 100, 48, 22);
-    ctx.fill();
-    ctx.strokeStyle = "#FFFCF3";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = multiplier >= 3 ? "#4A1230" : "#4A3204";
-    ctx.font = "800 32px ui-rounded, sans-serif";
-    ctx.fillText(`${multiplier}×`, 128, 184);
-  }
+  const coin =
+    showsPoints && points > 0
+      ? `<g>
+          <circle cx="16.5" cy="123.5" r="12.5" fill="url(#${gold})"/>
+          <circle cx="16.5" cy="123.5" r="12.5" fill="none" stroke="#FFFCF3" stroke-width="1.6"/>
+          <text x="16.5" y="127.4" text-anchor="middle" font-family="ui-rounded, 'Avenir Next', sans-serif" font-size="${points >= 10 ? 10 : 12}" font-weight="800" fill="#4A3204">${points}</text>
+        </g>`
+      : "";
 
-  cache.set(key, node);
-  return node;
+  const stamp = multiplier
+    ? `<g>
+        <rect x="18" y="58" width="64" height="24" rx="12" fill="${multiplier >= 3 ? "#F4A6C0" : `url(#${gold})`}"/>
+        <rect x="18" y="58" width="64" height="24" rx="12" fill="none" stroke="#FFFCF3" stroke-width="2.2"/>
+        <text x="50" y="75.5" text-anchor="middle" font-family="ui-rounded, 'Avenir Next', sans-serif" font-size="16" font-weight="900" fill="${multiplier >= 3 ? "#4A1230" : "#4A3204"}">${multiplier}×</text>
+      </g>`
+    : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 140" width="100%" height="100%" aria-hidden="true">
+    <defs>
+      <linearGradient id="${gold}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFE9A8"/>
+        <stop offset="0.55" stop-color="#F0CB74"/>
+        <stop offset="1" stop-color="#B98A2F"/>
+      </linearGradient>
+      <linearGradient id="${gold}c" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#FFFCF3"/>
+        <stop offset="1" stop-color="#F3E9D2"/>
+      </linearGradient>
+    </defs>
+    <rect x="0.6" y="0.6" width="98.8" height="138.8" rx="10" fill="url(#${gold}c)"/>
+    <rect x="0.6" y="0.6" width="98.8" height="138.8" rx="10" fill="none" stroke="rgba(0,0,0,0.2)" stroke-width="0.7"/>
+    ${center}
+    ${indexMarkup(card, ink)}
+    <g transform="rotate(180 50 70)">${indexMarkup(card, ink)}</g>
+    ${coin}
+    ${stamp}
+  </svg>`;
+}
+
+export function cardBackSvg(deck) {
+  const style = DECKS[deck] || DECKS.red;
+  const id = uid("bk");
+  const lattice = deck === "gold" ? "rgba(255,252,243,0.5)" : "rgba(240,203,116,0.38)";
+  let lines = "";
+  for (let offset = -140; offset < 240; offset += 14) {
+    lines += `<line x1="${offset}" y1="0" x2="${offset + 140}" y2="140"/><line x1="${offset + 140}" y1="0" x2="${offset}" y2="140"/>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 140" width="100%" height="100%" aria-hidden="true">
+    <defs>
+      <linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="${style.light}"/>
+        <stop offset="1" stop-color="${style.dark}"/>
+      </linearGradient>
+      <clipPath id="${id}c"><rect x="9" y="12.6" width="82" height="114.8" rx="5"/></clipPath>
+    </defs>
+    <rect x="0.6" y="0.6" width="98.8" height="138.8" rx="10" fill="url(#${id})"/>
+    <g clip-path="url(#${id}c)" stroke="${lattice}" stroke-width="0.7">${lines}</g>
+    <rect x="7" y="9.8" width="86" height="120.4" rx="6.5" fill="none" stroke="rgba(240,203,116,0.85)" stroke-width="1.4"/>
+    <circle cx="50" cy="70" r="25" fill="${style.dark}"/>
+    <circle cx="50" cy="70" r="25" fill="none" stroke="rgba(240,203,116,0.85)" stroke-width="1.4"/>
+    <g transform="translate(32 52) scale(0.36)">${frogMarkup("gold")}</g>
+    <rect x="0.6" y="0.6" width="98.8" height="138.8" rx="10" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="0.7"/>
+  </svg>`;
+}
+
+export function svgDataUrl(svg) {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function faceTexture(card, look) {
+  const key = `f:${card.id}:${look.showsPoints}:${look.multiplier || 0}:${look.ruleMods}`;
+  if (!cache.has(key)) cache.set(key, svgDataUrl(cardFaceSvg(card, look)));
+  return { toDataURL: () => cache.get(key) };
 }
 
 export function backTexture(deck) {
   const key = `b:${deck}`;
-  if (cache.has(key)) return cache.get(key);
-  const style = DECKS[deck] || DECKS.red;
-  const node = canvas();
-  const ctx = node.getContext("2d");
-  roundRect(ctx, 4, 4, 248, 350, 22);
-  const fill = ctx.createLinearGradient(0, 0, 256, 358);
-  fill.addColorStop(0, style.light);
-  fill.addColorStop(1, style.dark);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.save();
-  roundRect(ctx, 22, 22, 212, 314, 12);
-  ctx.clip();
-  ctx.strokeStyle = deck === "gold" ? "rgba(255,252,243,0.45)" : "rgba(240,203,116,0.45)";
-  ctx.lineWidth = 1.5;
-  for (let offset = -358; offset < 256 + 358; offset += 28) {
-    ctx.beginPath();
-    ctx.moveTo(offset, 0);
-    ctx.lineTo(offset + 358, 358);
-    ctx.moveTo(offset + 358, 0);
-    ctx.lineTo(offset, 358);
-    ctx.stroke();
-  }
-  ctx.restore();
-  ctx.beginPath();
-  ctx.arc(128, 179, 46, 0, Math.PI * 2);
-  ctx.fillStyle = style.dark;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(240,203,116,0.9)";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  drawFrog(ctx, 128, 182, 72, ...FROGS.gold);
-  cache.set(key, node);
-  return node;
+  if (!cache.has(key)) cache.set(key, svgDataUrl(cardBackSvg(deck)));
+  return { toDataURL: () => cache.get(key) };
+}
+
+export function frogSvg(style, size = 128) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">${frogMarkup(style)}</svg>`;
+}
+
+export function frogDataUrl(style, size = 256) {
+  const key = `g:${style}:${size}`;
+  if (!cache.has(key)) cache.set(key, svgDataUrl(frogSvg(style, size)));
+  return cache.get(key);
 }
 
 export function clearTextureCache() {
